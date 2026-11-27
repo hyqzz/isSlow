@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $t = $null; $e = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\isslow.ps1", [ref]$t, [ref]$e) | Out-Null
+          if ($e.Count) { $e | ForEach-Object { Write-Error $_.Message }; exit 1 }
+
+      - name: Parse (PowerShell 7)
+        shell: pwsh
+        run: |
+          $t = $null; $e = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\isslow.ps1", [ref]$t, [ref]$e) | Out-Null
+          if ($e.Count) { $e | ForEach-Object { Write-Error $_.Message }; exit 1 }
+
+      - name: Smoke test (one frame)
+        shell: pwsh
+        run: |
+          $o = & .\isslow.ps1 -Once -Cols 100
+          if (-not $o -or $o.Count -lt 10) { throw 'unexpected output' }
+          $text = $o -join "`n"
+          if ($text -notmatch 'SORT\[') { throw 'footer missing' }
+          if ($text -notmatch 'NAME\s+PID\s+PRIO') { throw 'process header missing' }
+
+      - name: Installer (temp dir, no PATH change)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:TEMP 'isslow-ci'
+          .\install.ps1 -InstallDir $dir -NoPath
+          if (-not (Test-Path (Join-Path $dir 'lib\isslow.ps1'))) { throw 'lib copy missing' }
+          if (Test-Path (Join-Path $dir 'isslow.ps1')) { throw 'flat .ps1 should not be on PATH' }
+          & (Join-Path $dir 'isslow.cmd') -Once -Cols 80 | Out-Null
+          .\uninstall.ps1 -InstallDir $dir -NoPath
+          if (Test-Path $dir) { throw 'uninstall left files behind' }
+
+      - name: PSScriptAnalyzer (errors only)
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $r = Invoke-ScriptAnalyzer -Path .\isslow.ps1 -Severity Error
+          if ($r) { $r | Format-Table -AutoSize | Out-String | Write-Host; exit 1 }
