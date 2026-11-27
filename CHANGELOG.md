@@ -9,9 +9,9 @@ Initial public release.
 - GPU model in the title bar; GPU usage, clocks, temperature, VRAM and power
   (NVIDIA) in the summary.
 - Aligned summary columns for CPU / GPU / VRAM / MEM / COMMIT, with a shared
-  bar length that adapts to the terminal width.
-- Column-major core grid (top-to-bottom, left-to-right) with adaptive bar
-  widths and wider gaps between cores.
+  10-cell percentage bar.
+- Column-major core grid (top-to-bottom, left-to-right) with a 10-cell bar and
+  wider gaps between cores.
 - Per-process CPU, memory, priority, GPU% and VRAM; the process table fills the
   terminal width.
 - Sort keys N/I/P/C/G/M/V with direction toggle; scroll, paging, Home/End.

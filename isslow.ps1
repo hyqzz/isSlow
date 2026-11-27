@@ -1343,7 +1343,7 @@ function Select-Tier {
     $w = $Size.W
     $h = $Size.H
     $tiers = @(
-        @{ Name = 'full';    CellW = 22; Gap = 3 },
+        @{ Name = 'full';    CellW = 26; Gap = 3 },
         @{ Name = 'compact'; CellW = 15; Gap = 3 },
         @{ Name = 'tiny';    CellW = 8;  Gap = 2 }
     )
@@ -1406,19 +1406,11 @@ function Build-Frame {
     $count = $Snap.Cores.Count
     $gap = $Tier.Gap
     if ($Tier.Name -eq 'full') {
-        # 先按高度允许的最少列数（条最长）取，再在条过长时增加列数，
-        # 使条长不超过 28；最后把剩余宽度均分到核间空隙，整行正好占满宽度。
-        $minCols = [Math]::Max(1, [int][Math]::Ceiling($count / $maxCores))
-        $cols = $minCols
-        while ($true) {
-            $cellW = [int][Math]::Floor(($w - $gap * ($cols - 1)) / $cols)
-            $barW = $cellW - 16
-            if ($barW -le 32) { break }
-            if ($cols -ge $count) { break }
-            $cols++
-        }
-        if ($barW -lt 1) { $barW = 1 }
+        # 所有核的百分比条统一 10 格；不再按宽度拉长，也不强求与进程表同宽。
+        $barW = 10
         $cellW = 16 + $barW
+        $cols = [int][Math]::Floor(($w + $gap) / ($cellW + $gap))
+        if ($cols -lt 1) { $cols = 1 }
         $rows = [int][Math]::Ceiling($count / $cols)
     } else {
         $cols = [int][Math]::Floor(($w + $gap) / ($Tier.CellW + $gap))
@@ -1427,8 +1419,7 @@ function Build-Frame {
         $cellW = $Tier.CellW
         $barW = 0
     }
-    $used = $cols * $cellW + ($cols - 1) * $gap
-    $extra = [Math]::Max(0, $w - $used)
+    $extra = 0
 
     $coreRows = New-Object System.Collections.Generic.List[string]
     for ($r = 0; $r -lt $rows; $r++) {
@@ -1482,7 +1473,7 @@ function Build-Frame {
         $mp = [double]$g.MemUsed / [double]$g.MemTotal * 100.0
     }
 
-    if ($w -ge 40) {
+    if ($w -ge 48) {
         $longFmt = ($w -ge 70)
         if ($longFmt) {
             $curF = Format-FreqShort $Snap.AvgMhz
@@ -1548,17 +1539,8 @@ function Build-Frame {
             $valW = 12
         }
 
-        $maxX = 0
-        foreach ($x in @($cpuX, $gpuX, $vramX, $memX, $comX)) {
-            $dw = Get-DisplayWidth $x
-            if ($dw -gt $maxX) { $maxX = $dw }
-        }
-        # 17 = 1(leading) + 7(label) + 1(space) + 4(pct) + 2(spaces) + 2(space before X)
-        $sumBarW = $w - 17 - $valW - $maxX
-        if ($sumBarW -lt 6) { $sumBarW = 6 }
-        if ((17 + $sumBarW + $valW + $maxX) -gt $w) {
-            $valW = [Math]::Max(8, $valW - ((17 + $sumBarW + $valW + $maxX) - $w))
-        }
+        # 所有汇总条统一 10 格；不再按宽度拉长/对齐。
+        $sumBarW = 10
 
         $sumRows = @(
             @{ L = 'CPU';    P = $u;      V = $cpuV;  X = $cpuX },
