@@ -1376,10 +1376,10 @@ function Select-Tier {
     )
     if ($Compact) { $tiers = @($tiers[1], $tiers[2]) }
 
-    # 标题1 + 标题后空行1 + 核心分隔线+空行2 + 汇总5 + 汇总分隔线1 + 表头1 + 页脚(按宽度折行)
-    # target 6 = 进程表 5 行 + 表底分隔线 1 行
-    $fixed = 1 + 1 + 3 + 5 + 1 + (Get-FooterLines $w).Count
-    $target = 6
+    # 标题1 + 标题后空行1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(按宽度折行)
+    # target 5 是进程区预算；表底分隔线再占 1 行，因此可见进程比原来少 1 行。
+    $fixed = 1 + 1 + 4 + 5 + 1 + (Get-FooterLines $w).Count
+    $target = 5
     foreach ($t in $tiers) {
         if ($t.CellW -gt $w) { continue }
         $perRow = [int][Math]::Floor(($w + $t.Gap) / ($t.CellW + $t.Gap))
@@ -1424,11 +1424,11 @@ function Build-Frame {
     [void]$lines.Add('')
 
     # ---- 每核网格（最上面）：从上到下、从左到右（列优先）----
-    # 高度预算：标题1 + 标题后空行1 + 核心分隔线+空行2 + 汇总5 + 汇总分隔线1 + 表头1 + 页脚(动态)
-    # minProc 4 = 至少 3 行进程 + 1 行表底分隔线；表头上方空行已移除，进程预算不变。
+    # 高度预算：标题1 + 标题后空行1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(动态)
+    # minProc 3 是进程行预算；表底分隔线另占 1 行，整帧高度不变。
     $footerLines = Get-FooterLines $w
-    $fixed = 1 + 1 + 3 + 5 + 1 + $footerLines.Count
-    $minProc = 4
+    $fixed = 1 + 1 + 4 + 5 + 1 + $footerLines.Count
+    $minProc = 3
     $avail = $h - $fixed
     if ($avail -lt ($minProc + 1)) { $minProc = [Math]::Max(1, $avail - 1) }
     $maxCores = [Math]::Max(1, $avail - $minProc)
@@ -1628,12 +1628,11 @@ function Build-Frame {
         [void]$lines.Add((' ' + 'COMMIT'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($cPct)) + '  ' + (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + 'G')
     }
     [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
-    # 表头上方不再留空行；腾出的这一行用于进程表底部的分隔线，
-    # 这样进程可见行数和翻页步长都保持不变。
+    [void]$lines.Add('')
 
     # ---- 进程表（最下面）----
-    # 进程表与底部按键栏之间加一行分隔线；这行由表头上方原有的空行腾出，
-    # 因此进程行数、ProcPage 和整帧高度都不变。高度不足时优先保留进程行。
+    # 进程表与底部按键栏之间加一行分隔线；该行从进程行中占用，
+    # 因此整帧高度不变、可见进程比原来少 1 行。高度不足时优先保留进程行。
     $room = $h - $lines.Count - 1 - $footerLines.Count
     $procSep = if ($room -ge 2) { 1 } else { 0 }
     $procRows = $room - $procSep
@@ -1739,7 +1738,7 @@ function Build-Frame {
     $lines[0] = $titleLine
 
     # 页脚：功能名 + 中括号按键；按宽度自动折行，保证按键完整
-    # 分隔线与页脚之间不留空行，保持整帧高度和进程行数不变。
+    # 分隔线与页脚之间不留空行，保持整帧高度不变。
     if ($procSep -gt 0) {
         [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
     }

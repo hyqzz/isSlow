@@ -35,6 +35,12 @@ foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
 
 $frame80 = @(& $script -Once -Cols 80 -Rows 30)
 Assert-True ($frame80.Count -eq 30) '80x30 frame height changed'
+$headerIndex = -1
+for ($i = 0; $i -lt $frame80.Count; $i++) {
+    if ($frame80[$i] -match '^NAME\s+PID') { $headerIndex = $i; break }
+}
+Assert-True ($headerIndex -gt 0) '80x30: process header missing'
+Assert-True ([string]::IsNullOrWhiteSpace($frame80[$headerIndex - 1])) '80x30: blank line above process header missing'
 Assert-True ($frame80[-2] -match '^\s+_+$') '80x30: process/footer separator missing'
 Assert-True ($frame80[-1] -match 'SORT\[') '80x30: footer is not directly below the separator'
 
