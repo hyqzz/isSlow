@@ -57,7 +57,7 @@
 - **CPU Speed（任务管理器口径）/ 最大睿频 / 温度**：最大睿频来自内置 253 个 Intel/AMD 型号库，也可 `-MaxTurboMHz` 覆盖。
 - **GPU**：使用率/专用显存来自 WDDM（Task Manager 口径）；当前/最大核心频率、温度、功耗、显存频率来自 `nvidia-smi`。
 - **每进程 GPU% 与显存**：GPU% 取 WDDM 最忙引擎（Task Manager 口径），VRAM 为专用显存。
-- **进程表**：CPU%、私有工作集、优先级、GPU%、VRAM；N/I/P/C/G/M/V 排序，方向切换，Up/Down、PgUp/PgDn、Home/End 滚动。
+- **进程表**：CPU%、工作集（私有+共享）、优先级、GPU%、VRAM；N/I/P/C/G/M/V 排序，方向切换，Up/Down、PgUp/PgDn、Home/End 滚动。
 - **10 格进度条**：每逻辑处理器和汇总统一 10 格，窄屏也有紧凑布局。
 - **汇总列对齐**：CPU Speed/GPU 当前频率贴近使用量，最大频率带 `Max` 标签放在下一列首位。
 - **进程名带 `.exe` 后缀**：`chrome.exe`、`ffmpeg.exe`；`IDLE`、`System` 等系统伪进程保持原样。
@@ -229,7 +229,7 @@ isslow -Json | ConvertFrom-Json
 - CPU 使用率与进程 CPU 采用 Windows 11 24H2+ Task Manager 同口径：CPU 时间 /（经过时间 × 逻辑处理器数）；旧版 Task Manager 的 `Processor Utility` 口径不同。
 - 汇总 CPU Speed = `_Total % Processor Performance × 基频`，对齐 Task Manager 的 Speed；每逻辑处理器频率是另一项数据，混合 CPU 上 Speed 会高于所有逻辑处理器的算术平均。
 - 频率 = `% Processor Performance × 基准频率`；P 核/非混合优先取 PDH 每实例 `Processor Frequency`，E 核始终用 `EBase`（默认 0.75×P 基频或 `-ECoreBaseMHz`）估算并标 `~`。
-- 进程 CPU% 是占整机比例；`MEM` 是私有工作集（Task Manager Processes 默认内存），不是专用+共享工作集。
+- 进程 CPU% 是占整机比例；`MEM` 是工作集（私有 + 共享），这是项目既定口径，和 Task Manager Processes 默认的私有工作集列会不同。
 - 每进程 GPU% 取 WDDM 各引擎中的最忙引擎（Task Manager 口径）；VRAM 为 WDDM 专用显存。
 - GPU 使用率/专用显存来自 WDDM（Task Manager 口径）；GPU 时钟/温度/功耗来自 `nvidia-smi`（多卡时取第一块 NVIDIA GPU）。
 - CPU 温度优先 LHM（如可用），否则 ACPI 区域温度。

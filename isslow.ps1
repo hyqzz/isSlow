@@ -167,7 +167,8 @@ Notes:
   * The first frame/one-shot primes PDH for 1 s; live sampling reuses at least a
     250 ms window even with a smaller -Interval.
   * CPU temperature from the ACPI zone is marked ACPI.
-  * Process MEM is private working set; process GPU% is the busiest WDDM engine.
+  * Process MEM is the working set (private + shared), not Task Manager's
+    default private working set; process GPU% is the busiest WDDM engine.
   * Summary GPU utilization/VRAM use WDDM; clocks/temps/power use nvidia-smi.
   * Narrow terminals drop MEM/PRIO/GPU/VRAM table columns; NAME/PID/CPU% stay.
 
@@ -891,11 +892,10 @@ $script:CtrFreq = $null
 try { $script:CtrFreq = [SysMonPdh]::Add($script:Query, '\Processor Information(*)\Processor Frequency') } catch { }
 
 # 进程与每进程 GPU/显存计数器（缺失时不影响其余功能）
-$script:CtrProcCpu = $null; $script:CtrProcWs = $null; $script:CtrProcWsPrivate = $null; $script:CtrProcPrio = $null
+$script:CtrProcCpu = $null; $script:CtrProcWs = $null; $script:CtrProcPrio = $null
 $script:CtrGpuEng = $null; $script:CtrGpuMem = $null; $script:CtrGpuAdapterMem = $null
 try { $script:CtrProcCpu  = [SysMonPdh]::Add($script:Query, '\Process V2(*)\% Processor Time') } catch { }
 try { $script:CtrProcWs   = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Working Set') } catch { }
-try { $script:CtrProcWsPrivate = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Working Set - Private') } catch { }
 try { $script:CtrProcPrio = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Priority Base') } catch { }
 try { $script:CtrGpuEng   = [SysMonPdh]::Add($script:Query, '\GPU Engine(*)\Utilization Percentage') } catch { }
 try { $script:CtrGpuMem   = [SysMonPdh]::Add($script:Query, '\GPU Process Memory(*)\Dedicated Usage') } catch { }
@@ -1097,8 +1097,6 @@ function Update-ProcessList([double]$TotalUsage) {
         $cpu = [SysMonPdh]::Read($script:CtrProcCpu)
         $ws = @{}
         if ($script:CtrProcWs) { $ws = [SysMonPdh]::Read($script:CtrProcWs) }
-        $wsPriv = @{}
-        if ($script:CtrProcWsPrivate) { $wsPriv = [SysMonPdh]::Read($script:CtrProcWsPrivate) }
         $prio = @{}
         if ($script:CtrProcPrio) { $prio = [SysMonPdh]::Read($script:CtrProcPrio) }
         $gpuEng = @{}
@@ -1142,8 +1140,7 @@ function Update-ProcessList([double]$TotalUsage) {
 
         $c = [double]$cpu[$k] / [double]$script:ThreadCount
         $m = 0.0
-        if ($wsPriv.ContainsKey($k)) { $m = [double]$wsPriv[$k] }
-        elseif ($ws.ContainsKey($k)) { $m = [double]$ws[$k] }
+        if ($ws.ContainsKey($k)) { $m = [double]$ws[$k] }
         $pb = 8
         if ($prio.ContainsKey($k)) { $pb = [int]$prio[$k] }
         $gv = 0.0

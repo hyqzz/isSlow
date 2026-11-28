@@ -55,7 +55,7 @@ Utilization alone makes those look identical. isSlow puts clocks and temperature
 - CPU Speed (Task Manager metric) / max turbo / temperature; 253-model Intel/AMD turbo library; `-MaxTurboMHz` override.
 - **GPU**: utilization/dedicated VRAM from WDDM (Task Manager metric); current/max core clocks, temperature, power and memory clock from `nvidia-smi`.
 - **Per-process GPU% and VRAM**: GPU% is the busiest WDDM engine (Task Manager metric); VRAM is dedicated memory.
-- Process table: CPU%, private working set, priority, GPU%, VRAM; sort N/I/P/C/G/M/V, toggle direction, scroll/page/Home/End.
+- Process table: CPU%, working set (private + shared), priority, GPU%, VRAM; sort N/I/P/C/G/M/V, toggle direction, scroll/page/Home/End.
 - 10-cell percentage bars; compact layouts down to 20 columns.
 - CPU Speed/GPU current clock next to load; max clock in the next column with a `Max` label.
 - Process names include `.exe`; `IDLE`, `System` and other pseudo-processes stay unchanged.
@@ -227,7 +227,7 @@ At narrow widths, secondary summary fields (GPU power/memory clock) are omitted 
 - CPU usage and process CPU use the Windows 11 24H2+ Task Manager formula: CPU time / (elapsed × logical processors); older Task Manager builds used `Processor Utility`.
 - Summary CPU Speed = `_Total % Processor Performance × base`, matching Task Manager's Speed. Per-logical-processor clocks are separate; on hybrid CPUs the Speed is higher than the arithmetic mean of all logical processors.
 - Clock = `% Processor Performance × base`; P/non-hybrid cores prefer per-instance PDH `Processor Frequency`; E cores always use the EBase estimate (0.75×P base or `-ECoreBaseMHz`) and are marked `~`.
-- Process CPU% is machine-wide; `MEM` is the private working set (Task Manager's default process memory), not private+shared.
+- Process CPU% is machine-wide; `MEM` is the working set (private + shared), the project's established metric; it differs from Task Manager's default private working set column.
 - Per-process GPU% is the busiest WDDM engine (Task Manager's GPU column); VRAM is WDDM dedicated memory.
 - GPU utilization/dedicated memory come from WDDM (Task Manager's source); GPU clocks/temps/power come from `nvidia-smi` (first NVIDIA GPU when multiple).
 - CPU temperature from LHM when available, otherwise the ACPI zone.

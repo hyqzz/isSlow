@@ -5,7 +5,8 @@
 - Aligned all displayed metrics with Task Manager semantics:
   - summary CPU speed uses `_Total % Processor Performance × base` (Task
     Manager Speed); JSON exposes `speedMhz` while keeping `avgMhz`;
-  - process `MEM` uses the private working set (Task Manager's default);
+  - process `MEM` keeps the total working set (private + shared), intentionally
+    not Task Manager's default private working set;
   - per-process `GPU%` uses the busiest WDDM engine, not the sum;
   - summary GPU utilization and dedicated VRAM come from WDDM, while clocks,
     temperature and power still come from `nvidia-smi`.
