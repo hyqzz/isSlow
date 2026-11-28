@@ -1473,18 +1473,19 @@ function Build-Frame {
         $mp = [double]$g.MemUsed / [double]$g.MemTotal * 100.0
     }
 
+    $cpuNow = $Snap.AvgMhz / 1000.0
+    $cpuMax = if ($Snap.MaxTurbo -ne $null -and [double]$Snap.MaxTurbo -gt 0) { [double]$Snap.MaxTurbo / 1000.0 } else { $null }
+
     if ($w -ge 48) {
         $longFmt = ($w -ge 70)
         if ($longFmt) {
-            $curF = Format-FreqShort $Snap.AvgMhz
-            $turboF = if ($Snap.MaxTurbo -ne $null -and [double]$Snap.MaxTurbo -gt 0) { Format-FreqShort ([double]$Snap.MaxTurbo) } else { '--' }
-            $cpuV = $curF + ' / ' + $turboF
+            $cpuV = if ($cpuMax -ne $null) { ('{0:0.00}/{1:0.00} GHz' -f $cpuNow, $cpuMax) } else { ('{0:0.00} GHz' -f $cpuNow) }
             $cpuX = $tempStr
             if ($w -ge 118 -and $Snap.History.Count -ge 8) { $cpuX += '  ' + (New-Spark $Snap.History) }
 
             $gpuV = '--'
             if ($gclk -ne $null) {
-                $gpuV = if ($gmax -ne $null) { ('{0:0} / {1:0} MHz' -f $gclk, $gmax) } else { ('{0:0} MHz' -f $gclk) }
+                $gpuV = if ($gmax -ne $null) { ('{0:0}/{1:0} MHz' -f $gclk, $gmax) } else { ('{0:0} MHz' -f $gclk) }
             } elseif (-not $g.Active) { $gpuV = 'NO NVIDIA SENSOR' }
             $gpuX = ''
             if ($gt -ne $null) { $gpuX = Format-Temp $gt }
@@ -1495,46 +1496,44 @@ function Build-Frame {
 
             $vramV = '--'
             if ($g.MemUsed -ne $null -and $g.MemTotal -ne $null) {
-                $vramV = ('{0:0} / {1:0} MB' -f [double]$g.MemUsed, [double]$g.MemTotal)
+                $vramV = ('{0:0}/{1:0} MB' -f [double]$g.MemUsed, [double]$g.MemTotal)
             }
             $vramX = ''
             if ($g.MemClk -ne $null) {
-                $vramX = if ($g.MaxMemClk -ne $null) { ('{0:0} / {1:0} MHz' -f [double]$g.MemClk, [double]$g.MaxMemClk) } else { ('{0:0} MHz' -f [double]$g.MemClk) }
+                $vramX = if ($g.MaxMemClk -ne $null) { ('{0:0}/{1:0} MHz' -f [double]$g.MemClk, [double]$g.MaxMemClk) } else { ('{0:0} MHz' -f [double]$g.MemClk) }
             }
 
-            $memV = (Format-GB $Snap.MemUsed) + ' / ' + (Format-GB $Snap.MemTotal) + ' GB'
+            $memV = (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + ' GB'
             $memX = ''
             if ($Snap.RamType -and $Snap.RamSpeed -gt 0) { $memX = $Snap.RamType + '-' + $Snap.RamSpeed }
             elseif ($Snap.RamSpeed -gt 0) { $memX = $Snap.RamSpeed + ' MT/s' }
 
-            $comV = (Format-GB $Snap.CommitUsed) + ' / ' + (Format-GB $Snap.CommitTotal) + ' GB'
+            $comV = (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + ' GB'
             $comX = ''
             $valW = 20
         } else {
-            $curF = ('{0:0.00}G' -f ($Snap.AvgMhz / 1000.0))
-            $turboF = if ($Snap.MaxTurbo -ne $null -and [double]$Snap.MaxTurbo -gt 0) { ('{0:0.00}G' -f ([double]$Snap.MaxTurbo / 1000.0)) } else { '--' }
-            $cpuV = $curF + ' / ' + $turboF
+            $cpuV = if ($cpuMax -ne $null) { ('{0:0.00}/{1:0.00}G' -f $cpuNow, $cpuMax) } else { ('{0:0.00}G' -f $cpuNow) }
             $cpuX = $tempStr
 
             $gpuV = '--'
             if ($gclk -ne $null) {
-                $gpuV = if ($gmax -ne $null) { ('{0:0} / {1:0}M' -f $gclk, $gmax) } else { ('{0:0}M' -f $gclk) }
+                $gpuV = if ($gmax -ne $null) { ('{0:0}/{1:0}M' -f $gclk, $gmax) } else { ('{0:0}M' -f $gclk) }
             } elseif (-not $g.Active) { $gpuV = 'NO NVIDIA SENSOR' }
             $gpuX = if ($gt -ne $null) { Format-Temp $gt } else { '' }
             if (-not $g.Active -and $w -lt 52) { $gpuV = 'NO GPU' }
 
             $vramV = '--'
             if ($g.MemUsed -ne $null -and $g.MemTotal -ne $null) {
-                $vramV = ('{0:0} / {1:0}M' -f [double]$g.MemUsed, [double]$g.MemTotal)
+                $vramV = ('{0:0}/{1:0}M' -f [double]$g.MemUsed, [double]$g.MemTotal)
             }
             $vramX = ''
 
-            $memV = (Format-GB $Snap.MemUsed) + ' / ' + (Format-GB $Snap.MemTotal) + 'G'
+            $memV = (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + 'G'
             $memX = ''
             if ($Snap.RamType -and $Snap.RamSpeed -gt 0) {
                 $memX = if ($w -ge 51) { $Snap.RamType + '-' + $Snap.RamSpeed } else { [string]$Snap.RamSpeed }
             } elseif ($Snap.RamSpeed -gt 0) { $memX = [string]$Snap.RamSpeed }
-            $comV = (Format-GB $Snap.CommitUsed) + ' / ' + (Format-GB $Snap.CommitTotal) + 'G'
+            $comV = (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + 'G'
             $comX = ''
             $valW = 13
         }
@@ -1567,10 +1566,8 @@ function Build-Frame {
         }
     } else {
         # 极窄屏：无条，保持五行
-        $curF = ('{0:0.0}G' -f ($Snap.AvgMhz / 1000.0))
-        $turboF = if ($Snap.MaxTurbo -ne $null -and [double]$Snap.MaxTurbo -gt 0) { ('{0:0.0}G' -f ([double]$Snap.MaxTurbo / 1000.0)) } else { '--' }
-        $fs = if ($w -ge 36) { ' / ' } else { '/' }
-        [void]$lines.Add((' ' + 'CPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($u)) + '  ' + $curF + $fs + $turboF + '  ' + $tempStr)
+        $cpuPair = if ($cpuMax -ne $null) { ('{0:0.0}/{1:0.0}G' -f $cpuNow, $cpuMax) } else { ('{0:0.0}G' -f $cpuNow) }
+        [void]$lines.Add((' ' + 'CPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($u)) + '  ' + $cpuPair + '  ' + $tempStr)
         if ($g.Active) {
             $gpuV = if ($gclk -ne $null) { ('{0:0}M' -f $gclk) } else { '--' }
             [void]$lines.Add((' ' + 'GPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($gu)) + '  ' + $gpuV)
@@ -1578,8 +1575,8 @@ function Build-Frame {
             [void]$lines.Add((' ' + 'GPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($gu)) + '  NO NVIDIA SENSOR')
         }
         [void]$lines.Add((' ' + 'VRAM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($mp)))
-        [void]$lines.Add((' ' + 'MEM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($memPct)) + '  ' + (Format-GB $Snap.MemUsed) + $fs + (Format-GB $Snap.MemTotal) + 'G')
-        [void]$lines.Add((' ' + 'COMMIT'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($cPct)) + '  ' + (Format-GB $Snap.CommitUsed) + $fs + (Format-GB $Snap.CommitTotal) + 'G')
+        [void]$lines.Add((' ' + 'MEM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($memPct)) + '  ' + (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + 'G')
+        [void]$lines.Add((' ' + 'COMMIT'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($cPct)) + '  ' + (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + 'G')
     }
     [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
 

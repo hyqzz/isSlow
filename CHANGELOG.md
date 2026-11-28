@@ -10,6 +10,8 @@ Initial public release.
   (NVIDIA) in the summary.
 - Aligned summary columns for CPU / GPU / VRAM / MEM / COMMIT, with a shared
   10-cell percentage bar.
+- Pairs use a compact `value/value unit` form: `3.15/4.80 GHz`,
+  `210/3105 MHz`, `14.9/31.7 GB`.
 - Column-major core grid (top-to-bottom, left-to-right) with a 10-cell bar and
   wider gaps between cores.
 - Per-process CPU, memory, priority, GPU% and VRAM; the process table fills the
