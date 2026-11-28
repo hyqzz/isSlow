@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.0.1 - 2026-11-28
+
+- Restored the per-core grid above the summary (undoing the v2.0.0 order).
+- Added an empty line after the title bar.
+
 ## v2.0.0 - 2026-11-28
 
 - Renamed the project and command from `isslow` to `slowtop`; the repository
