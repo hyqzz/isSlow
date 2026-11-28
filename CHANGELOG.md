@@ -12,7 +12,7 @@ Initial public release.
   10-cell percentage bar and a primary-value column sized to its longest value.
 - Pairs use a compact `value/value unit` form: `3.15/4.80 GHz`,
   `210/3105 MHz`, `14.9/31.7 GB`.
-- Section separators are ASCII equals signs.
+- Section separators are ASCII underscores with an empty line after each.
 - Column-major core grid (top-to-bottom, left-to-right) with a 10-cell bar and
   wider gaps between cores.
 - Per-process CPU, memory, priority, GPU% and VRAM; the process table fills the

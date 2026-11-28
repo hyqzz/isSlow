@@ -539,7 +539,7 @@ if ($script:GlyphSet -eq 'unicode') {
 } else {
     $script:BarFill  = '#'
     $script:BarEmpty = '-'
-    $script:SepChar  = '='
+    $script:SepChar  = '_'
     $script:DegChar  = ''
     $script:SparkChars = @('.', ':', '-', '=', '+', '*', '#', '@')
 }
@@ -1349,8 +1349,8 @@ function Select-Tier {
     )
     if ($Compact) { $tiers = @($tiers[1], $tiers[2]) }
 
-    # 标题1 + 分隔线2 + 汇总5 + 表头1 + 页脚(按宽度折行)
-    $fixed = 1 + 2 + 5 + 1 + (Get-FooterLines $w).Count
+    # 标题1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(按宽度折行)
+    $fixed = 1 + 4 + 5 + 1 + (Get-FooterLines $w).Count
     $target = 5
     foreach ($t in $tiers) {
         if ($t.CellW -gt $w) { continue }
@@ -1395,9 +1395,9 @@ function Build-Frame {
     [void]$lines.Add($title)
 
     # ---- 每核网格（最上面）：从上到下、从左到右（列优先）----
-    # 高度预算：标题1 + 分隔线2 + 汇总5 + 表头1 + 页脚(动态)；至少给进程 3 行
+    # 高度预算：标题1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(动态)；至少给进程 3 行
     $footerLines = Get-FooterLines $w
-    $fixed = 1 + 2 + 5 + 1 + $footerLines.Count
+    $fixed = 1 + 4 + 5 + 1 + $footerLines.Count
     $minProc = 3
     $avail = $h - $fixed
     if ($avail -lt ($minProc + 1)) { $minProc = [Math]::Max(1, $avail - 1) }
@@ -1455,6 +1455,7 @@ function Build-Frame {
     }
     foreach ($r in $coreRows) { [void]$lines.Add($r) }
     [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
+    [void]$lines.Add('')
 
     # ---- 汇总：CPU / GPU / 显存 / 内存 / 提交 ----
     # 统一列：标签 7 列 + 等长条 + 百分比 4 列 + 主值列 + 附加信息列。
@@ -1584,6 +1585,7 @@ function Build-Frame {
         [void]$lines.Add((' ' + 'COMMIT'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($cPct)) + '  ' + (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + 'G')
     }
     [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
+    [void]$lines.Add('')
 
     # ---- 进程表（最下面）----
     $procRows = $h - $lines.Count - 1 - $footerLines.Count
