@@ -8,7 +8,8 @@
   backslashes and environment variables so no duplicate entry is created.
 - The launcher resolves the installed `bin` layout, the portable release zip
   layout, and a flat source checkout.
-- The installer removes its temporary download and extraction directory.
+- The installer removes its temporary download and extraction directory, and
+  downloads the archive directly from codeload to avoid redirect stalls.
 - The uninstaller removes the new `bin` PATH entry.
 
 ## v3.0.0 - 2026-11-28

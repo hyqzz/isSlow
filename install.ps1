@@ -52,7 +52,9 @@ try {
     if (-not $src) {
         Write-Host "Downloading $Repo ($Branch) ..."
         $zip = Join-Path $env:TEMP ('isslow-' + [guid]::NewGuid().ToString('N') + '.zip')
-        Invoke-WebRequest -Uri "https://github.com/$Repo/archive/refs/heads/$Branch.zip" -OutFile $zip -UseBasicParsing
+        # codeload avoids the github.com archive redirect, which some networks stall on.
+        $archive = "https://codeload.github.com/$Repo/zip/refs/heads/$Branch"
+        Invoke-WebRequest -Uri $archive -OutFile $zip -UseBasicParsing
         $tmp = Join-Path $env:TEMP ('isslow-' + [guid]::NewGuid().ToString('N'))
         Expand-Archive -Path $zip -DestinationPath $tmp -Force
 
