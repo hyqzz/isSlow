@@ -8,6 +8,8 @@
   backslashes and environment variables so no duplicate entry is created.
 - The launcher resolves the installed `bin` layout, the portable release zip
   layout, and a flat source checkout.
+- The process table now ends with a separator directly above the key bar, with
+  no extra blank line and no change in total frame height.
 - The installer removes its temporary download and extraction directory, and
   downloads the archive directly from codeload to avoid redirect stalls.
 - The uninstaller removes the new `bin` PATH entry.

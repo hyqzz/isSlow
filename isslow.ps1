@@ -152,7 +152,7 @@ Keys:
   Up/Down             scroll            PgUp/PgDn  page
   Home/End            jump to start/end
 
-Layout: title -> blank -> cores (column-major) -> CPU/GPU/VRAM/MEM/COMMIT -> processes -> footer
+Layout: title -> blank -> cores (column-major) -> CPU/GPU/VRAM/MEM/COMMIT -> processes -> separator -> footer
 Notes:
   * Per-core usage/frequency comes from PDH (same source as Task Manager).
   * Max turbo comes from cpu-turbo.json; unknown models show --.
@@ -1424,6 +1424,7 @@ function Build-Frame {
 
     # ---- 每核网格（最上面）：从上到下、从左到右（列优先）----
     # 高度预算：标题1 + 标题后空行1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(动态)；至少给进程 3 行
+    # 进程表与页脚之间的分隔线从进程行预算中预留，不改变整帧高度。
     $footerLines = Get-FooterLines $w
     $fixed = 1 + 1 + 4 + 5 + 1 + $footerLines.Count
     $minProc = 3
@@ -1629,7 +1630,10 @@ function Build-Frame {
     [void]$lines.Add('')
 
     # ---- 进程表（最下面）----
-    $procRows = $h - $lines.Count - 1 - $footerLines.Count
+    # 进程表与底部按键栏之间预留一行分隔线；高度不足时让位给进程行。
+    $room = $h - $lines.Count - 1 - $footerLines.Count
+    $procSep = if ($room -ge 2) { 1 } else { 0 }
+    $procRows = $room - $procSep
     if ($procRows -lt 0) { $procRows = 0 }
     # 单帧模式限制行数，避免 -Once 输出过长；实时模式必须占满屏幕
     if ($script:SingleFrameMode -and $procRows -gt 25) { $procRows = 25 }
@@ -1732,6 +1736,10 @@ function Build-Frame {
     $lines[0] = $titleLine
 
     # 页脚：功能名 + 中括号按键；按宽度自动折行，保证按键完整
+    # 分隔线与页脚之间不留空行，保持整帧高度不变。
+    if ($procSep -gt 0) {
+        [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
+    }
     foreach ($fl in $footerLines) { [void]$lines.Add($fl) }
 
     $out = New-Object System.Collections.Generic.List[string]
