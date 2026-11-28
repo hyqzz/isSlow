@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.2.0 - 2026-11-28
+
+- Aligned all displayed metrics with Task Manager semantics:
+  - summary CPU speed uses `_Total % Processor Performance × base` (Task
+    Manager Speed); JSON exposes `speedMhz` while keeping `avgMhz`;
+  - process `MEM` uses the private working set (Task Manager's default);
+  - per-process `GPU%` uses the busiest WDDM engine, not the sum;
+  - summary GPU utilization and dedicated VRAM come from WDDM, while clocks,
+    temperature and power still come from `nvidia-smi`.
+- Documented that Windows 11 24H2+ Task Manager and isSlow both use CPU time /
+  (elapsed × logical processors); older builds used Processor Utility.
+- Added verification against the same WMI/PDH counters Task Manager uses.
+
 ## v3.1.1 - 2026-11-28
 
 - First-frame/one-shot sampling now uses a full 1 s PDH window; total CPU falls

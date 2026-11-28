@@ -22,11 +22,11 @@ Windows exposes core performance as a percentage of a base clock. E-core base is
 
 ## Why does CPU% differ from Task Manager?
 
-isSlow shows PDH `Processor Time` (busy time). Task Manager's overall CPU uses `Processor Utility`, which accounts for turbo/performance state and can read higher on boost. Process CPU% is Time-based in both tools.
+On Windows 11 24H2+ Task Manager uses the same normalized CPU-time formula as isSlow: CPU time / (elapsed × logical processors). Older Task Manager builds used `Processor Utility`, which can read higher under turbo. The Processes tab now uses the same time-based formula. Separately, the summary CPU Speed uses `_Total % Processor Performance × base` (Task Manager's Speed), so it can be higher than the mean of the per-core frequencies.
 
 ## Does it support AMD / Intel GPUs?
 
-Per-process GPU% and VRAM use WDDM counters and work on AMD/Intel. Summary GPU clocks/temps/power currently need `nvidia-smi`, so they may show `--` on AMD/Intel. This is a roadmap item.
+Per-process GPU% and VRAM use WDDM counters and work on AMD/Intel. Summary GPU utilization/VRAM also use WDDM, but the current summary path requires `nvidia-smi` for the GPU name and extended clocks/temperature/power; on a machine without it the summary may show `--`. This is a roadmap item.
 
 ## Why do process names have `.exe`?
 

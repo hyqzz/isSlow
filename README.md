@@ -54,12 +54,12 @@
 ## 功能
 
 - **每逻辑处理器使用率 + 当前频率**：P/E 标签数量随 CPU 拓扑变化（本机示例为 8P+8E，P0–P15 是 P 核的 16 个逻辑线程）；E 核始终用 EBase/`-ECoreBaseMHz` 估算并标 `~`。
-- **CPU 当前频率 / 最大睿频 / 温度**：最大睿频来自内置 253 个 Intel/AMD 型号库，也可 `-MaxTurboMHz` 覆盖。
-- **GPU 型号显示在顶栏**；GPU 使用率、当前/最大核心频率、温度、功耗、显存、显存频率（NVIDIA）。
-- **每进程 GPU% 与显存**：基于 WDDM 计数器，和任务管理器同源。
-- **进程表**：CPU%、工作集、优先级、GPU%、VRAM；N/I/P/C/G/M/V 排序，方向切换，Up/Down、PgUp/PgDn、Home/End 滚动。
+- **CPU Speed（任务管理器口径）/ 最大睿频 / 温度**：最大睿频来自内置 253 个 Intel/AMD 型号库，也可 `-MaxTurboMHz` 覆盖。
+- **GPU**：使用率/专用显存来自 WDDM（Task Manager 口径）；当前/最大核心频率、温度、功耗、显存频率来自 `nvidia-smi`。
+- **每进程 GPU% 与显存**：GPU% 取 WDDM 最忙引擎（Task Manager 口径），VRAM 为专用显存。
+- **进程表**：CPU%、私有工作集、优先级、GPU%、VRAM；N/I/P/C/G/M/V 排序，方向切换，Up/Down、PgUp/PgDn、Home/End 滚动。
 - **10 格进度条**：每逻辑处理器和汇总统一 10 格，窄屏也有紧凑布局。
-- **汇总列对齐**：CPU/GPU 当前频率贴近使用量，最大频率带 `Max` 标签放在下一列首位。
+- **汇总列对齐**：CPU Speed/GPU 当前频率贴近使用量，最大频率带 `Max` 标签放在下一列首位。
 - **进程名带 `.exe` 后缀**：`chrome.exe`、`ffmpeg.exe`；`IDLE`、`System` 等系统伪进程保持原样。
 - **备用屏幕渲染**：滚轮不会把整屏推走，只有进程表随按键滚动，退出恢复原终端。
 - **全高度填充**：进程表填满窗口，不会只显示一半。
@@ -170,7 +170,7 @@ isslow -Json | ConvertFrom-Json
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -178,6 +178,7 @@ isslow -Json | ConvertFrom-Json
     "threads": 24,
     "usagePercent": 42.1,
     "avgMhz": 3120,
+    "speedMhz": 4180,
     "maxTurboMhz": 4800,
     "tempC": 68.4,
     "tempSource": "ACPI",
@@ -213,7 +214,7 @@ isslow -Json | ConvertFrom-Json
 （空行）
 每逻辑处理器（最上面，标签随拓扑变化；本机为 P0–P15 / E0–E7，竖排：从上到下，再从左到右）
 汇总   CPU / GPU / VRAM / MEM / COMMIT：标签、条、百分比、主值、附加信息逐列对齐
-       CPU    当前频率   最大频率   温度
+       CPU    Speed（任务管理器口径）   最大频率   温度
        GPU    当前核心频率   最大频率   温度   功耗
        VRAM   使用量 / 总量   当前/最大显存频率
        MEM    使用量 / 总量   DDR5-5400
@@ -225,11 +226,12 @@ isslow -Json | ConvertFrom-Json
 
 ### 数据口径
 
-- 每逻辑处理器使用率/频率来自 PDH；使用率是 `Processor Time`（忙时），任务管理器总体 CPU 使用 `Processor Utility`，睿频下读数可能更高。
+- CPU 使用率与进程 CPU 采用 Windows 11 24H2+ Task Manager 同口径：CPU 时间 /（经过时间 × 逻辑处理器数）；旧版 Task Manager 的 `Processor Utility` 口径不同。
+- 汇总 CPU Speed = `_Total % Processor Performance × 基频`，对齐 Task Manager 的 Speed；每逻辑处理器频率是另一项数据，混合 CPU 上 Speed 会高于所有逻辑处理器的算术平均。
 - 频率 = `% Processor Performance × 基准频率`；P 核/非混合优先取 PDH 每实例 `Processor Frequency`，E 核始终用 `EBase`（默认 0.75×P 基频或 `-ECoreBaseMHz`）估算并标 `~`。
-- 进程 CPU% 是占整机比例；`MEM` 是工作集（专用 + 共享）。
-- 每进程 GPU%/VRAM 来自 WDDM 计数器。
-- GPU 时钟/温度/功耗来自 `nvidia-smi`（多卡时取第一块 NVIDIA GPU）；进程 GPU%/VRAM 来自 WDDM。
+- 进程 CPU% 是占整机比例；`MEM` 是私有工作集（Task Manager Processes 默认内存），不是专用+共享工作集。
+- 每进程 GPU% 取 WDDM 各引擎中的最忙引擎（Task Manager 口径）；VRAM 为 WDDM 专用显存。
+- GPU 使用率/专用显存来自 WDDM（Task Manager 口径）；GPU 时钟/温度/功耗来自 `nvidia-smi`（多卡时取第一块 NVIDIA GPU）。
 - CPU 温度优先 LHM（如可用），否则 ACPI 区域温度。
 - 最大睿频来自 `cpu-turbo.json`（Notebookcheck 数据，已用 Intel ARK 抽检）。
 

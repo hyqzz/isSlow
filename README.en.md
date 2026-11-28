@@ -52,12 +52,12 @@ Utilization alone makes those look identical. isSlow puts clocks and temperature
 ## Features
 
 - Per-logical-processor usage and current clock; P/E labels follow the CPU topology (this machine: 8P+8E, P0–P15 are the P-core threads). E cores always use the EBase/`-ECoreBaseMHz` estimate and are marked `~`.
-- CPU current/max turbo and temperature; 253-model Intel/AMD turbo library; `-MaxTurboMHz` override.
-- GPU model in the title; GPU usage, current/max core clock, temperature, power, VRAM and memory clock (NVIDIA).
-- Per-process GPU% and VRAM from WDDM counters (same source as Task Manager).
-- Process table: CPU%, working set, priority, GPU%, VRAM; sort N/I/P/C/G/M/V, toggle direction, scroll/page/Home/End.
+- CPU Speed (Task Manager metric) / max turbo / temperature; 253-model Intel/AMD turbo library; `-MaxTurboMHz` override.
+- **GPU**: utilization/dedicated VRAM from WDDM (Task Manager metric); current/max core clocks, temperature, power and memory clock from `nvidia-smi`.
+- **Per-process GPU% and VRAM**: GPU% is the busiest WDDM engine (Task Manager metric); VRAM is dedicated memory.
+- Process table: CPU%, private working set, priority, GPU%, VRAM; sort N/I/P/C/G/M/V, toggle direction, scroll/page/Home/End.
 - 10-cell percentage bars; compact layouts down to 20 columns.
-- CPU/GPU current clock next to load; max clock in the next column with a `Max` label.
+- CPU Speed/GPU current clock next to load; max clock in the next column with a `Max` label.
 - Process names include `.exe`; `IDLE`, `System` and other pseudo-processes stay unchanged.
 - Alternate-screen rendering: scrolling never pushes the dashboard away; only the process table scrolls.
 - Full-height rendering over SSH.
@@ -168,7 +168,7 @@ Excerpt:
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -176,6 +176,7 @@ Excerpt:
     "threads": 24,
     "usagePercent": 42.1,
     "avgMhz": 3120,
+    "speedMhz": 4180,
     "maxTurboMhz": 4800,
     "tempC": 68.4,
     "tempSource": "ACPI",
@@ -211,7 +212,7 @@ Title  CPU model + GPU model + cores/threads + time + process range
 (blank line)
 Cores  column-major, top-to-bottom then left-to-right
 Summary CPU / GPU / VRAM / MEM / COMMIT, columns aligned
-        CPU    current clock   max clock   temperature
+        CPU    Speed (Task Manager metric)   max clock   temperature
         GPU    current clock   max clock   temperature   power
         VRAM   used / total    memory clock
         MEM    used / total    RAM type/speed
@@ -223,11 +224,12 @@ At narrow widths, secondary summary fields (GPU power/memory clock) are omitted 
 
 ### Data sources
 
-- Per-logical-processor usage/clock from PDH; usage is `Processor Time` (busy time). Task Manager's overall CPU uses `Processor Utility`, which can read higher under turbo.
+- CPU usage and process CPU use the Windows 11 24H2+ Task Manager formula: CPU time / (elapsed × logical processors); older Task Manager builds used `Processor Utility`.
+- Summary CPU Speed = `_Total % Processor Performance × base`, matching Task Manager's Speed. Per-logical-processor clocks are separate; on hybrid CPUs the Speed is higher than the arithmetic mean of all logical processors.
 - Clock = `% Processor Performance × base`; P/non-hybrid cores prefer per-instance PDH `Processor Frequency`; E cores always use the EBase estimate (0.75×P base or `-ECoreBaseMHz`) and are marked `~`.
-- Process CPU% is machine-wide; `MEM` is working set.
-- Per-process GPU/VRAM from WDDM counters.
-- GPU clocks/temps/power from `nvidia-smi` (first NVIDIA GPU when multiple); per-process GPU/VRAM from WDDM.
+- Process CPU% is machine-wide; `MEM` is the private working set (Task Manager's default process memory), not private+shared.
+- Per-process GPU% is the busiest WDDM engine (Task Manager's GPU column); VRAM is WDDM dedicated memory.
+- GPU utilization/dedicated memory come from WDDM (Task Manager's source); GPU clocks/temps/power come from `nvidia-smi` (first NVIDIA GPU when multiple).
 - CPU temperature from LHM when available, otherwise the ACPI zone.
 - Max turbo from `cpu-turbo.json` (Notebookcheck data, spot-checked against Intel ARK).
 

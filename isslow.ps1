@@ -99,7 +99,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '3.1.1'
+$script:AppVersion = '3.2.0'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:LogFile = Join-Path $env:LOCALAPPDATA 'isslow\isslow.log'
@@ -157,16 +157,19 @@ Keys:
 
 Layout: title -> blank -> cores (column-major) -> CPU/GPU/VRAM/MEM/COMMIT -> processes -> separator -> footer
 Notes:
-  * CPU% is PDH Processor Time (busy time). Task Manager's overall CPU uses
-    Processor Utility, which can read higher under turbo; process CPU% is also
-    Time-based. P labels are logical threads; counts vary by CPU topology
-    (this machine: 8P+8E, P0-P15 and E0-E7). E-core estimates use ~.
+  * CPU% uses CPU time / (elapsed x logical processors), matching Windows 11
+    24H2+ Task Manager; older builds used Processor Utility.
+  * Summary CPU speed = _Total Processor Performance x base (Task Manager
+    Speed); per-core frequencies are separate. P labels are logical threads;
+    counts vary by CPU topology (this machine: 8P+8E, P0-P15 and E0-E7).
+    E-core estimates use ~.
   * Max turbo comes from cpu-turbo.json; unknown models show --.
   * The first frame/one-shot primes PDH for 1 s; live sampling reuses at least a
     250 ms window even with a smaller -Interval.
   * CPU temperature from the ACPI zone is marked ACPI.
+  * Process MEM is private working set; process GPU% is the busiest WDDM engine.
+  * Summary GPU utilization/VRAM use WDDM; clocks/temps/power use nvidia-smi.
   * Narrow terminals drop MEM/PRIO/GPU/VRAM table columns; NAME/PID/CPU% stay.
-  * NVIDIA summary uses the first GPU; process GPU/VRAM use WDDM counters.
 
 "@)
     return
@@ -752,6 +755,50 @@ function Update-Gpu {
         $g.MaxClk = ConvertTo-Num $f[8]
         $g.MaxMemClk = ConvertTo-Num $f[9]
         $g.Active = $true
+
+        # Task Manager's GPU/VRAM come from WDDM, not nvidia-smi. Prefer the
+        # adapter with dedicated allocations (the discrete GPU on a laptop).
+        try {
+            $eng = @{}
+            if ($script:CtrGpuEng) { $eng = [SysMonPdh]::Read($script:CtrGpuEng) }
+            $adapterMem = @{}
+            if ($script:CtrGpuAdapterMem) { $adapterMem = [SysMonPdh]::Read($script:CtrGpuAdapterMem) }
+
+            $adapterKey = $null
+            $bestDed = -1.0
+            foreach ($k in $adapterMem.Keys) {
+                if ($k -match 'luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)_phys') {
+                    $v = [double]$adapterMem[$k]
+                    if ($v -gt $bestDed) { $bestDed = $v; $adapterKey = $matches[1] }
+                }
+            }
+            if (-not $adapterKey -or $bestDed -le 0) {
+                $bestU = -1.0
+                foreach ($k in $eng.Keys) {
+                    if ($k -match 'luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)_phys') {
+                        $v = [double]$eng[$k]
+                        if ($v -gt $bestU) { $bestU = $v; $adapterKey = $matches[1] }
+                    }
+                }
+            }
+
+            if ($adapterKey) {
+                $maxU = 0.0
+                foreach ($k in $eng.Keys) {
+                    if ($k -match 'luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)_phys' -and $matches[1] -eq $adapterKey) {
+                        $v = [double]$eng[$k]
+                        if ($v -gt $maxU) { $maxU = $v }
+                    }
+                }
+                $g.Util = $maxU
+                foreach ($k in $adapterMem.Keys) {
+                    if ($k -match 'luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)_phys' -and $matches[1] -eq $adapterKey) {
+                        $g.MemUsed = [double]$adapterMem[$k] / 1MB
+                        break
+                    }
+                }
+            }
+        } catch { }
     } catch {
         Reset-Gpu
     }
@@ -844,13 +891,15 @@ $script:CtrFreq = $null
 try { $script:CtrFreq = [SysMonPdh]::Add($script:Query, '\Processor Information(*)\Processor Frequency') } catch { }
 
 # 进程与每进程 GPU/显存计数器（缺失时不影响其余功能）
-$script:CtrProcCpu = $null; $script:CtrProcWs = $null; $script:CtrProcPrio = $null
-$script:CtrGpuEng = $null; $script:CtrGpuMem = $null
+$script:CtrProcCpu = $null; $script:CtrProcWs = $null; $script:CtrProcWsPrivate = $null; $script:CtrProcPrio = $null
+$script:CtrGpuEng = $null; $script:CtrGpuMem = $null; $script:CtrGpuAdapterMem = $null
 try { $script:CtrProcCpu  = [SysMonPdh]::Add($script:Query, '\Process V2(*)\% Processor Time') } catch { }
 try { $script:CtrProcWs   = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Working Set') } catch { }
+try { $script:CtrProcWsPrivate = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Working Set - Private') } catch { }
 try { $script:CtrProcPrio = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Priority Base') } catch { }
 try { $script:CtrGpuEng   = [SysMonPdh]::Add($script:Query, '\GPU Engine(*)\Utilization Percentage') } catch { }
 try { $script:CtrGpuMem   = [SysMonPdh]::Add($script:Query, '\GPU Process Memory(*)\Dedicated Usage') } catch { }
+try { $script:CtrGpuAdapterMem = [SysMonPdh]::Add($script:Query, '\GPU Adapter Memory(*)\Dedicated Usage') } catch { }
 
 # PDH 的瞬时值需要足够的采样间隔，间隔过小会返回失真的 100%。
 $script:LastCollect = [datetime]::MinValue
@@ -1048,6 +1097,8 @@ function Update-ProcessList([double]$TotalUsage) {
         $cpu = [SysMonPdh]::Read($script:CtrProcCpu)
         $ws = @{}
         if ($script:CtrProcWs) { $ws = [SysMonPdh]::Read($script:CtrProcWs) }
+        $wsPriv = @{}
+        if ($script:CtrProcWsPrivate) { $wsPriv = [SysMonPdh]::Read($script:CtrProcWsPrivate) }
         $prio = @{}
         if ($script:CtrProcPrio) { $prio = [SysMonPdh]::Read($script:CtrProcPrio) }
         $gpuEng = @{}
@@ -1063,9 +1114,10 @@ function Update-ProcessList([double]$TotalUsage) {
         if ($k -match 'pid_([0-9]+)') {
             $p = [int]$matches[1]
             if ($p -gt 0) {
+                # Task Manager's per-process GPU column is the busiest engine, not the sum.
                 $cur = 0.0
                 if ($gpuByPid.ContainsKey($p)) { $cur = $gpuByPid[$p] }
-                $gpuByPid[$p] = $cur + [double]$gpuEng[$k]
+                $gpuByPid[$p] = [Math]::Max($cur, [double]$gpuEng[$k])
             }
         }
     }
@@ -1090,7 +1142,8 @@ function Update-ProcessList([double]$TotalUsage) {
 
         $c = [double]$cpu[$k] / [double]$script:ThreadCount
         $m = 0.0
-        if ($ws.ContainsKey($k)) { $m = [double]$ws[$k] }
+        if ($wsPriv.ContainsKey($k)) { $m = [double]$wsPriv[$k] }
+        elseif ($ws.ContainsKey($k)) { $m = [double]$ws[$k] }
         $pb = 8
         if ($prio.ContainsKey($k)) { $pb = [int]$prio[$k] }
         $gv = 0.0
@@ -1196,6 +1249,22 @@ function Get-Snapshot {
     }
     $avg = if ($cores.Count -gt 0) { $sum / $cores.Count } else { 0.0 }
     $usageAvg = if ($cores.Count -gt 0) { $usageSum / $cores.Count } else { 0.0 }
+    # Task Manager's "Speed" is _Total % Processor Performance × base, not the
+    # arithmetic mean of all logical processors (E cores pull that mean down).
+    $speedMhz = $avg
+    $perfTotal = $null
+    foreach ($k in '_Total', '0,_Total') {
+        if ($perf.ContainsKey($k)) { $perfTotal = [double]$perf[$k]; break }
+    }
+    $speedBase = $script:NominalP
+    foreach ($k in '_Total', '0,_Total') {
+        if ($freq.ContainsKey($k) -and [double]$freq[$k] -gt 0) { $speedBase = [double]$freq[$k]; break }
+    }
+    if ($perfTotal -ne $null -and $perfTotal -gt 0) { $speedMhz = $perfTotal * $speedBase / 100.0 }
+    if ($speedMhz -lt 0) { $speedMhz = 0.0 }
+    if ($script:MaxTurbo -and [double]$script:MaxTurbo -gt 0 -and $speedMhz -gt [double]$script:MaxTurbo) {
+        $speedMhz = [double]$script:MaxTurbo
+    }
     # 极少数启动帧可能拿不到 _Total，但每核数据有效；用每核均值兜底，避免显示 0%。
     if ($cores.Count -gt 0 -and $total -le 0 -and $usageAvg -gt 0) { $total = $usageAvg }
     if ($total -lt 0) { $total = 0.0 }
@@ -1221,6 +1290,7 @@ function Get-Snapshot {
         TotalUsage  = $total
         Cores       = $cores
         AvgMhz      = $avg
+        SpeedMhz    = $speedMhz
         PeakMhz     = $peak
         Temp        = $script:Temp
         MemTotal    = [double]$mem.ullTotalPhys
@@ -1598,7 +1668,7 @@ function Build-Frame {
         $mp = [double]$g.MemUsed / [double]$g.MemTotal * 100.0
     }
 
-    $cpuNow = $Snap.AvgMhz / 1000.0
+    $cpuNow = $Snap.SpeedMhz / 1000.0
     $cpuMax = if ($Snap.MaxTurbo -ne $null -and [double]$Snap.MaxTurbo -gt 0) { [double]$Snap.MaxTurbo / 1000.0 } else { $null }
 
     if ($w -ge 53) {
@@ -1975,6 +2045,7 @@ if ($Json) {
             threads       = $script:ThreadCount
             usagePercent  = Get-RoundedValue $snap.TotalUsage 1
             avgMhz        = Get-RoundedValue $snap.AvgMhz 0
+            speedMhz      = Get-RoundedValue $snap.SpeedMhz 0
             maxTurboMhz   = Get-RoundedValue $snap.MaxTurbo 0
             tempC         = Get-RoundedValue $snap.Temp 1
             tempSource    = $script:TempSource
