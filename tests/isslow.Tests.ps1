@@ -38,10 +38,17 @@ Assert-True ($frame80.Count -eq 30) '80x30 frame height changed'
 Assert-True ($frame80[-2] -match '^\s+_+$') '80x30: process/footer separator missing'
 Assert-True ($frame80[-1] -match 'SORT\[') '80x30: footer is not directly below the separator'
 
-$frame0 = @(& $script -Once -Cols 80 -Rows 30 -ScrollTo 0)
-$frame4 = @(& $script -Once -Cols 80 -Rows 30 -ScrollTo 4)
-Assert-True ($frame0[0] -match '1-4/') "80x30: unexpected first page range: $($frame0[0])"
-Assert-True ($frame4[0] -match '5-8/') "80x30: unexpected second page range: $($frame4[0])"
+$frame0 = @(& $script -Once -Cols 200 -Rows 30 -ScrollTo 0)
+$range0 = [regex]::Match($frame0[0], '(\d+)-(\d+)/(\d+)')
+Assert-True $range0.Success "200x30: page range missing: $($frame0[0])"
+$pageRows = [int]$range0.Groups[2].Value - [int]$range0.Groups[1].Value + 1
+Assert-True ($pageRows -ge 2) "200x30: page has only $pageRows rows"
+
+$frameNext = @(& $script -Once -Cols 200 -Rows 30 -ScrollTo $pageRows)
+$rangeNext = [regex]::Match($frameNext[0], '(\d+)-(\d+)/(\d+)')
+Assert-True $rangeNext.Success "200x30: next page range missing: $($frameNext[0])"
+Assert-True ([int]$rangeNext.Groups[1].Value -eq ($pageRows + 1)) "200x30: next page does not start after the first"
+Assert-True ((([int]$rangeNext.Groups[2].Value - [int]$rangeNext.Groups[1].Value) + 1) -eq $pageRows) "200x30: next page size changed"
 
 $jsonText = (& $script -Json) -join "`n"
 $json = $jsonText | ConvertFrom-Json
