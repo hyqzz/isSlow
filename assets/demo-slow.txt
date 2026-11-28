@@ -10,8 +10,8 @@ P6  ##########  98%  1.16G   P14 ########## 100%  1.14G   E6  ####------  35% ~ 
 P7  ##########  96%  1.17G   P15 ##########  98%  1.16G   E7  ####------  40% ~ 993M
  __________________________________________________________________________________________________
 
- CPU    ##########  96%      1.10 GHz  4.80 GHz  96.0C
- GPU    ##########  99%       210 MHz  3105 MHz  82.0C  45.0 W
+ CPU    ##########  96%  1.10 GHz      Max 4.80 GHz  96.0C
+ GPU    ##########  99%  210 MHz       Max 3105 MHz  82.0C  45.0 W
  VRAM   ##########  96%  7900/8188 MB   405/8001 MHz
  MEM    ####------  45%  14.4/31.7 GB   DDR5-5400
  COMMIT ##########  95%  34.5/36.5 GB
@@ -19,13 +19,13 @@ P7  ##########  96%  1.17G   P15 ##########  98%  1.16G   E7  ####------  40% ~ 
 
 NAME                                                          PID PRIO    CPU%v     MEM GPU%    VRAM
 build.exe                                                    4242 NORM    91.8%    1.2G   0%      0M
-ffmpeg                                                       5180 NORM    88.4%    640M  99%    6.8G
-claude                                                      31337 NORM     4.1%    512M   0%      0M
+ffmpeg.exe                                                   5180 NORM    88.4%    640M  99%    6.8G
+claude.exe                                                  31337 NORM     4.1%    512M   0%      0M
 IDLE                                                            0 IDLE     4.0%      0M   0%      0M
-node                                                         2718 NORM     2.6%    348M   0%      0M
-chrome                                                       1956 ABOVE    1.4%    1.1G   2%    310M
-pwsh                                                         4800 NORM     0.9%    126M   0%      0M
-MsMpEng                                                      6508 NORM     0.6%    410M   0%      0M
-explorer                                                     1412 NORM     0.4%    220M   0%     42M
-dwm                                                          2412 HIGH     0.3%    480M   1%    1.1G
+node.exe                                                     2718 NORM     2.6%    348M   0%      0M
+chrome.exe                                                   1956 ABOVE    1.4%    1.1G   2%    310M
+pwsh.exe                                                     4800 NORM     0.9%    126M   0%      0M
+MsMpEng.exe                                                  6508 NORM     0.6%    410M   0%      0M
+explorer.exe                                                 1412 NORM     0.4%    220M   0%     42M
+dwm.exe                                                      2412 HIGH     0.3%    480M   1%    1.1G
 SORT[N/I/P/C/G/M/V] SCROLL[Up/Dn/PgUp/PgDn/Home/End] PAUSE[Space] QUIT[q/Esc]

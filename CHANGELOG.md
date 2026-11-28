@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.0.3 - 2026-11-28
+
+- CPU/GPU current clock is left-aligned next to the usage percentage.
+- The maximum clock in the next column is prefixed with a `Max` label, e.g.
+  `Max 4.80 GHz` / `Max 3105 MHz`.
+- Process names include the `.exe` suffix; system pseudo-processes (`IDLE`,
+  `System`, `Registry`, `Memory Compression`, `Secure System`, `vmmem`) are
+  left unchanged.
+
 ## v2.0.2 - 2026-11-28
 
 - CPU/GPU primary column now shows only the current clock.

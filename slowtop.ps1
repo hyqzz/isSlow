@@ -929,6 +929,13 @@ $script:Prof = @{
 # ======================================================================
 #  6. 采样
 # ======================================================================
+function Get-ProcDisplayName([string]$name) {
+    if ([string]::IsNullOrWhiteSpace($name)) { return $name }
+    if ($name -match '\.exe$') { return $name }
+    if ($name -match '^(IDLE|System|Registry|Memory Compression|MemCompression|Secure System|vmmem|vmmemWSL)$') { return $name }
+    return $name + '.exe'
+}
+
 function Get-PriorityName([int]$pb, [bool]$short = $false) {
     if ($short) {
         if ($pb -ge 24) { return 'RT' }
@@ -1478,12 +1485,12 @@ function Build-Frame {
     $cpuNow = $Snap.AvgMhz / 1000.0
     $cpuMax = if ($Snap.MaxTurbo -ne $null -and [double]$Snap.MaxTurbo -gt 0) { [double]$Snap.MaxTurbo / 1000.0 } else { $null }
 
-    if ($w -ge 51) {
+    if ($w -ge 53) {
         $longFmt = ($w -ge 70)
         if ($longFmt) {
             $cpuV = ('{0:0.00} GHz' -f $cpuNow)
             $cpuX = ''
-            if ($cpuMax -ne $null) { $cpuX = ('{0:0.00} GHz' -f $cpuMax) }
+            if ($cpuMax -ne $null) { $cpuX = 'Max ' + ('{0:0.00} GHz' -f $cpuMax) }
             if ($cpuX) { $cpuX += '  ' }
             $cpuX += $tempStr
             if ($w -ge 118 -and $Snap.History.Count -ge 8) { $cpuX += '  ' + (New-Spark $Snap.History) }
@@ -1493,7 +1500,7 @@ function Build-Frame {
                 $gpuV = ('{0:0} MHz' -f $gclk)
             } elseif (-not $g.Active) { $gpuV = 'NO NVIDIA SENSOR' }
             $gpuX = ''
-            if ($gmax -ne $null) { $gpuX = ('{0:0} MHz' -f $gmax) }
+            if ($gmax -ne $null) { $gpuX = 'Max ' + ('{0:0} MHz' -f $gmax) }
             if ($gt -ne $null) {
                 if ($gpuX) { $gpuX += '  ' }
                 $gpuX += Format-Temp $gt
@@ -1522,7 +1529,7 @@ function Build-Frame {
         } else {
             $cpuV = ('{0:0.00}G' -f $cpuNow)
             $cpuX = ''
-            if ($cpuMax -ne $null) { $cpuX = ('{0:0.00}G' -f $cpuMax) }
+            if ($cpuMax -ne $null) { $cpuX = 'Max ' + ('{0:0.00}G' -f $cpuMax) }
             if ($cpuX) { $cpuX += '  ' }
             $cpuX += $tempStr
 
@@ -1531,7 +1538,7 @@ function Build-Frame {
                 $gpuV = ('{0:0}M' -f $gclk)
             } elseif (-not $g.Active) { $gpuV = 'NO NVIDIA SENSOR' }
             $gpuX = ''
-            if ($gmax -ne $null) { $gpuX = ('{0:0}M' -f $gmax) }
+            if ($gmax -ne $null) { $gpuX = 'Max ' + ('{0:0}M' -f $gmax) }
             if ($gt -ne $null) {
                 if ($gpuX) { $gpuX += '  ' }
                 $gpuX += Format-Temp $gt
@@ -1563,16 +1570,6 @@ function Build-Frame {
         # 所有汇总条统一 10 格；不再按宽度拉长/对齐。
         $sumBarW = 10
 
-        # 极窄屏先省略内存类型，保证 "/" 两侧的空格不被截断。
-        $maxX = 0
-        foreach ($x in @($cpuX, $gpuX, $vramX, $memX, $comX)) {
-            $dw = Get-DisplayWidth $x
-            if ($dw -gt $maxX) { $maxX = $dw }
-        }
-        if ((17 + $sumBarW + $valW + 2 + $maxX) -gt $w) {
-            $memX = ''
-        }
-
         $sumRows = @(
             @{ L = 'CPU';    P = $u;      V = $cpuV;  X = $cpuX },
             @{ L = 'GPU';    P = $gu;     V = $gpuV;  X = $gpuX },
@@ -1581,22 +1578,23 @@ function Build-Frame {
             @{ L = 'COMMIT'; P = $cPct;   V = $comV;  X = $comX }
         )
         foreach ($row in $sumRows) {
+            $vText = if ($row.L -eq 'CPU' -or $row.L -eq 'GPU') { Pad-Right $row.V $valW } else { Pad-Left $row.V $valW }
             $line = ' ' + ([string]$row.L).PadRight(7) + (New-Bar $row.P $sumBarW) + ' ' +
                     ('{0,3:0}%' -f [Math]::Round($row.P)) + '  ' +
-                    (Pad-Left $row.V $valW) + '  ' + $row.X
+                    $vText + '  ' + $row.X
             [void]$lines.Add($line)
         }
     } else {
         # 极窄屏：无条，保持五行
         $cpuV = ('{0:0.0}G' -f $cpuNow)
         $cpuX = ''
-        if ($cpuMax -ne $null) { $cpuX = ('{0:0.0}G' -f $cpuMax) }
+        if ($cpuMax -ne $null) { $cpuX = 'Max ' + ('{0:0.0}G' -f $cpuMax) }
         if ($cpuX) { $cpuX += '  ' }
         $cpuX += $tempStr
         [void]$lines.Add((' ' + 'CPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($u)) + '  ' + $cpuV + '  ' + $cpuX)
         if ($g.Active) {
             $gpuV = if ($gclk -ne $null) { ('{0:0}M' -f $gclk) } else { '--' }
-            $gpuX = if ($gmax -ne $null) { ('{0:0}M' -f $gmax) } else { '' }
+            $gpuX = if ($gmax -ne $null) { 'Max ' + ('{0:0}M' -f $gmax) } else { '' }
             $gpuLine = (' ' + 'GPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($gu)) + '  ' + $gpuV
             if ($gpuX) { $gpuLine += '  ' + $gpuX }
             [void]$lines.Add($gpuLine)
@@ -1683,7 +1681,7 @@ function Build-Frame {
     $shownCount = 0
     for ($i = 0; $i -lt $procRows -and ($script:Scroll + $i) -lt $sorted.Count; $i++) {
         $p = $sorted[$script:Scroll + $i]
-        $nm = Trunc-Display ([string]$p.Name) $nameW
+        $nm = Trunc-Display (Get-ProcDisplayName ([string]$p.Name)) $nameW
         $row = (Pad-Right $nm $nameW) + ' ' +
                (Pad-Left ([string]$p.Pid) $pidW) + ' ' +
                (Pad-Right (Get-PriorityName $p.PrioBase ($prioW -lt 6)) $prioW) + ' ' +
