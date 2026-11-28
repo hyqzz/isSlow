@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    SLOWTOP - a read-only Windows system monitor for answering "is it slow?"
+    isSlow - a read-only Windows system monitor for answering "is it slow?"
 
 .DESCRIPTION
     Per-core usage/frequency at the top, then CPU/GPU/VRAM/MEM/COMMIT,
@@ -58,17 +58,17 @@
     Skip LibreHardwareMonitor probe and use the ACPI zone temperature.
 
 .EXAMPLE
-    slowtop
+    isslow
 .EXAMPLE
-    slowtop -Interval 500
+    isslow -Interval 500
 .EXAMPLE
-    slowtop -Once
+    isslow -Once
 .EXAMPLE
-    slowtop -Once -Cols 60 -Ascii
+    isslow -Once -Cols 60 -Ascii
 .EXAMPLE
-    slowtop -Json | ConvertFrom-Json
+    isslow -Json | ConvertFrom-Json
 .EXAMPLE
-    slowtop -Version
+    isslow -Version
 #>
 [CmdletBinding()]
 param(
@@ -99,13 +99,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '2.1.0'
+$script:AppVersion = '3.0.0'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
-$script:LogFile = Join-Path $env:LOCALAPPDATA 'slowtop\slowtop.log'
+$script:LogFile = Join-Path $env:LOCALAPPDATA 'isslow\isslow.log'
 
 if ($Version) {
-    Write-Output ('slowtop ' + $script:AppVersion)
+    Write-Output ('isSlow ' + $script:AppVersion)
     return
 }
 
@@ -121,10 +121,10 @@ function Write-Diag([string]$msg) {
 if ($Help) {
     [Console]::Out.WriteLine(@"
 
-SLOWTOP - Windows system monitor (read-only)
+isSlow - Windows system monitor (read-only)
 
 Usage:
-  slowtop [options]
+  isslow [options]
 
 Options:
   -Interval <ms>      refresh interval, default 1000, min 100
@@ -141,7 +141,7 @@ Options:
   -ForceClear         force clear-screen rendering mode
   -Json               print one snapshot as JSON and exit
   -Version            print version and exit
-  -Log                write size/environment diagnostics to %LOCALAPPDATA%\slowtop\slowtop.log
+  -Log                write size/environment diagnostics to %LOCALAPPDATA%\isslow\isslow.log
   -NoLhm              skip LibreHardwareMonitor probe
   -ECoreBaseMHz <m>   E-core base clock, default 0.75 x P-core base
   -NoHybrid           treat all cores as P-cores
@@ -463,7 +463,7 @@ public static class SysMonOut
 # 首次运行编译一次并缓存为 DLL，后续启动直接加载（约快 2 秒）。
 # 按 PowerShell 版本分别缓存，避免 .NET Framework 与 .NET Core 程序集混用。
 if (-not ('SysMonOut' -as [type])) {
-    $nativeDir = Join-Path $env:LOCALAPPDATA 'slowtop'
+    $nativeDir = Join-Path $env:LOCALAPPDATA 'isslow'
     try { if (-not (Test-Path $nativeDir)) { New-Item -ItemType Directory -Force -Path $nativeDir | Out-Null } } catch { }
     $edition = 'Desktop'
     if ($PSVersionTable.PSEdition) { $edition = [string]$PSVersionTable.PSEdition }
@@ -881,7 +881,7 @@ foreach ($n in $names) {
 $script:Temp = $null
 $script:TempSource = 'N/A'
 $script:Lhm = $null
-$probeDir = Join-Path $env:LOCALAPPDATA 'slowtop'
+$probeDir = Join-Path $env:LOCALAPPDATA 'isslow'
 $probeFile = Join-Path $probeDir 'temp-probe.json'
 $skipLhm = $false
 if (-not $NoLhm -and (Test-Path $probeFile)) {
@@ -1400,9 +1400,9 @@ function Build-Frame {
 
     # 标题：CPU 规格 → GPU 型号 → 时间
     if ($w -lt 30) {
-        $title = ' SLOWTOP  ' + $script:CoreCount + 'C/' + $script:ThreadCount + 'T'
+        $title = ' isSlow  ' + $script:CoreCount + 'C/' + $script:ThreadCount + 'T'
     } else {
-        $title = ' SLOWTOP  ' + $script:CpuShort + '  ' + $script:CoreCount + 'C/' + $script:ThreadCount + 'T'
+        $title = ' isSlow  ' + $script:CpuShort + '  ' + $script:CoreCount + 'C/' + $script:ThreadCount + 'T'
         $gpuName = ''
         if ($g.Name) {
             $gpuName = ([string]$g.Name -replace '^NVIDIA\s+', '' -replace '^GeForce\s+', '').Trim()
@@ -1802,7 +1802,8 @@ if ($Json) {
             }
         })
     $obj = [ordered]@{
-        schema    = 'slowtop.snapshot.v1'
+        schema    = 'isslow.snapshot.v1'
+        name      = 'isSlow'
         version   = $script:AppVersion
         timestamp = $snap.Time.ToString('o')
         cpu       = [ordered]@{
@@ -2032,7 +2033,7 @@ finally {
     if ($Profile) {
         try {
             $script:Prof['renderMode'] = $script:RenderMode
-            $script:Prof | ConvertTo-Json | Set-Content -Path (Join-Path $env:TEMP 'slowtop-profile.json') -Encoding UTF8
+            $script:Prof | ConvertTo-Json | Set-Content -Path (Join-Path $env:TEMP 'isslow-profile.json') -Encoding UTF8
         } catch { }
     }
 }

@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Please describe the problem first, then the proposed solution.
-        Keep in mind: slowtop is read-only, zero-dependency and does not install a driver or service.
+        Keep in mind: isSlow is read-only, zero-dependency and does not install a driver or service.
   - type: textarea
     id: problem
     attributes:
@@ -19,7 +19,7 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: What should slowtop do?
+      description: What should isSlow do?
     validations:
       required: true
   - type: textarea

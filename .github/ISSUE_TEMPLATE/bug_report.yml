@@ -6,8 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Please attach the output of `slowtop -Once -Cols 100`
-        and the tail of `%LOCALAPPDATA%\slowtop\slowtop.log` (run with `-Log`).
+        Thanks for the report. Please attach the output of `isslow -Once -Cols 100`
+        and the tail of `%LOCALAPPDATA%\isslow\isslow.log` (run with `-Log`).
   - type: input
     id: windows
     attributes:
@@ -61,7 +61,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Run slowtop -Once -Cols 100
+        1. Run isslow -Once -Cols 100
         2. ...
     validations:
       required: true
@@ -75,11 +75,11 @@ body:
     id: output
     attributes:
       label: Output
-      description: Paste `slowtop -Once -Cols 100` here. Redact process names if needed.
+      description: Paste `isslow -Once -Cols 100` here. Redact process names if needed.
       render: text
   - type: textarea
     id: log
     attributes:
       label: Log
-      description: Tail of `%LOCALAPPDATA%\slowtop\slowtop.log` after `slowtop -Log`.
+      description: Tail of `%LOCALAPPDATA%\isslow\isslow.log` after `isslow -Log`.
       render: text

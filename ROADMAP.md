@@ -29,4 +29,4 @@ No dates. Items move when they are ready and verified.
 ## Not planned
 
 - Background service, kernel driver, telemetry, accounts or cloud sync.
-- Replacing HWiNFO's full sensor coverage. slowtop is a focused terminal diagnostic, not a sensor database.
+- Replacing HWiNFO's full sensor coverage. isSlow is a focused terminal diagnostic, not a sensor database.

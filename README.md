@@ -1,23 +1,25 @@
-# 慢吗? (slowtop)
+# 慢吗? (isSlow)
 
 [English](README.en.md) · 中文
 
-[![CI](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/hyqzz/slowtop)](https://github.com/hyqzz/slowtop/releases)
-[![Downloads](https://img.shields.io/github/downloads/hyqzz/slowtop/total)](https://github.com/hyqzz/slowtop/releases)
+[![CI](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hyqzz/isSlow)](https://github.com/hyqzz/isSlow/releases)
+[![Downloads](https://img.shields.io/github/downloads/hyqzz/isSlow/total)](https://github.com/hyqzz/isSlow/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
 
-> **Task Manager tells you it's busy. slowtop tells you it's slow.**
+> **Task Manager tells you it's busy. isSlow tells you it's slow.**
 >
-> 任务管理器告诉你「很忙」，slowtop 告诉你「为什么慢」。
+> 任务管理器告诉你「很忙」，isSlow 告诉你「为什么慢」。
 
-![slowtop demo](assets/demo-slow.svg)
+![isSlow demo](assets/demo-slow.svg)
 
 一个零依赖的 Windows 终端系统监视器：把**每核频率、CPU/GPU 时钟、温度、显存、提交量和进程表**放在同一屏，专门回答一个问题——**这台机器/这个任务，是任务重，还是被限流了？**
 
 单 PowerShell 脚本，不需要 Python、驱动、管理员，也不需要安装服务；本机终端、Windows Terminal、SSH、手机 Termux 都能用。
+
+> **isSlow** 是产品名；命令是 **`isslow`**。文件名、路径、URL 和 Release 资产使用小写，保证跨平台稳定。
 
 ---
 
@@ -33,7 +35,7 @@
 
 正常满载与降频的对比：
 
-![slowtop healthy](assets/demo-healthy.svg)
+![isSlow healthy](assets/demo-healthy.svg)
 
 ---
 
@@ -45,7 +47,7 @@
 - **90% + 1.1 GHz + 96°C**：任务不重，是机器被热/功耗墙压住了。
 - **90% + 1.1 GHz + 60°C**：可能是功耗墙、驱动、电源策略或调度问题。
 
-只看占用率，这三种情况长得一模一样。slowtop 把**频率和温度**放在占用率旁边，让你一眼区分。
+只看占用率，这三种情况长得一模一样。isSlow 把**频率和温度**放在占用率旁边，让你一眼区分。
 
 ---
 
@@ -61,7 +63,7 @@
 - **进程名带 `.exe` 后缀**：`chrome.exe`、`ffmpeg.exe`；`IDLE`、`System` 等系统伪进程保持原样。
 - **备用屏幕渲染**：滚轮不会把整屏推走，只有进程表随按键滚动，退出恢复原终端。
 - **全高度填充**：进程表填满窗口，不会只显示一半。
-- **JSON 输出**：`slowtop -Json` 给脚本、CI、AI agent 使用。
+- **JSON 输出**：`isslow -Json` 给脚本、CI、AI agent 使用。
 - **只读、无网络、无遥测**：不修改系统状态，不上传数据。
 - **SSH/手机友好**：直写 Win32 控制台缓冲区，不依赖 ANSI/字体宽度。
 
@@ -72,32 +74,32 @@
 ### 一行安装（推荐）
 
 ```powershell
-irm https://raw.githubusercontent.com/hyqzz/slowtop/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex
 ```
 
 新开一个终端，输入：
 
 ```powershell
-slowtop
+isslow
 ```
 
-如果提示找不到 `slowtop`，请新开终端让 PATH 生效；也可以直接运行安装目录下的 `%USERPROFILE%\bin\slowtop\slowtop.cmd`。
+如果提示找不到 `isslow`，请新开终端让 PATH 生效；也可以直接运行安装目录下的 `%USERPROFILE%\bin\isslow\isslow.cmd`。
 
 ### Scoop
 
 ```powershell
 scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket
-scoop install slowtop
+scoop install isslow
 ```
 
-更新：`scoop update slowtop`。
+更新：`scoop update isslow`。
 
 ### 手动安装
 
-1. 从 [Releases](https://github.com/hyqzz/slowtop/releases) 下载 `slowtop-v*.zip`。
+1. 从 [Releases](https://github.com/hyqzz/isSlow/releases) 下载 `isslow-v*.zip`。
 2. 解压到任意目录。
-3. 运行 `slowtop.cmd`，或把目录加入 PATH 后运行 `slowtop`。
-4. 校验 SHA256：`Get-FileHash slowtop-v*.zip -Algorithm SHA256`。
+3. 运行 `isslow.cmd`，或把目录加入 PATH 后运行 `isslow`。
+4. 校验 SHA256：`Get-FileHash isslow-v*.zip -Algorithm SHA256`。
 
 ### 要求
 
@@ -108,7 +110,7 @@ scoop install slowtop
 ### 卸载
 
 ```powershell
-irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/hyqzz/isSlow/main/uninstall.ps1 | iex
 ```
 
 ---
@@ -116,11 +118,11 @@ irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
 ## 使用
 
 ```powershell
-slowtop                 # 实时刷新，默认 1000ms
-slowtop -Interval 500   # 500ms 刷新
-slowtop -Once           # 输出一帧，适合管道/日志
-slowtop -Json           # 输出一帧 JSON，适合脚本/CI/AI agent
-slowtop -Version        # 版本
+isslow                 # 实时刷新，默认 1000ms
+isslow -Interval 500   # 500ms 刷新
+isslow -Once           # 输出一帧，适合管道/日志
+isslow -Json           # 输出一帧 JSON，适合脚本/CI/AI agent
+isslow -Version        # 版本
 ```
 
 ### 按键
@@ -149,23 +151,24 @@ slowtop -Version        # 版本
 | `-ECoreBaseMHz <m>` | E 核基准频率覆盖 |
 | `-NoHybrid` | 全部按 P 核显示 |
 | `-NoLhm` | 跳过 LibreHardwareMonitor 探测 |
-| `-Log` | 写入诊断日志 `%LOCALAPPDATA%\slowtop\slowtop.log` |
+| `-Log` | 写入诊断日志 `%LOCALAPPDATA%\isslow\isslow.log` |
 | `-Version` | 版本 |
 
-完整帮助：`slowtop -Help`。
+完整帮助：`isslow -Help`。
 
 ### JSON 示例
 
 ```powershell
-slowtop -Json | ConvertFrom-Json
+isslow -Json | ConvertFrom-Json
 ```
 
 结构（节选）：
 
 ```json
 {
-  "schema": "slowtop.snapshot.v1",
-  "version": "2.1.0",
+  "schema": "isslow.snapshot.v1",
+  "name": "isSlow",
+  "version": "3.0.0",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -230,7 +233,7 @@ slowtop -Json | ConvertFrom-Json
 
 ## 与其它工具对比
 
-| | 任务管理器 | HWiNFO | nvidia-smi | slowtop |
+| | 任务管理器 | HWiNFO | nvidia-smi | isSlow |
 |---|---|---|---|---|
 | 终端 / SSH | ❌ | ❌ | ✅（仅 GPU） | ✅ |
 | 免安装 / 免管理员 | 内置 | 需安装 | 需驱动 | ✅ 单脚本 |
@@ -240,7 +243,7 @@ slowtop -Json | ConvertFrom-Json
 | 进程表 | ✅ | ❌ | ❌ | ✅ |
 | JSON 输出 | ❌ | ❌ | 有限 | ✅ |
 
-不是替代 HWiNFO 的深度传感器；slowtop 的定位是**终端里最快看清“慢不慢”**，尤其是在 SSH/手机上。
+不是替代 HWiNFO 的深度传感器；isSlow 的定位是**终端里最快看清“慢不慢”**，尤其是在 SSH/手机上。
 
 ---
 
@@ -262,14 +265,14 @@ slowtop -Json | ConvertFrom-Json
 - **GPU 时钟/温度/功耗目前只完整支持 NVIDIA**；AMD/Intel 的每进程 GPU/VRAM 仍可用，但汇总时钟/温度可能显示 `--`。
 - 最大睿频是静态型号库；未知型号显示 `--`，可用 `-MaxTurboMHz` 覆盖。
 - 进程名显示为 `.exe` 形式；`IDLE`、`System` 等系统伪进程不带后缀。
-- `slowtop` 与 [pretix/slowtop](https://github.com/pretix/slowtop)（PostgreSQL 慢查询工具）无关。
+- `isSlow` 与 [pretix/slowtop](https://github.com/pretix/slowtop)（PostgreSQL 慢查询工具）无关。
 
 ---
 
 ## FAQ
 
 **它安全吗？**
-只读。不修改系统状态、不装服务、不加载驱动、不联网、不收集遥测；只写 `%LOCALAPPDATA%\slowtop` 的缓存/日志。
+只读。不修改系统状态、不装服务、不加载驱动、不联网、不收集遥测；只写 `%LOCALAPPDATA%\isslow` 的缓存/日志。
 
 **需要管理员吗？**
 不需要。NVIDIA 时钟/温度通过 `nvidia-smi` 读取，也不需要管理员。
@@ -284,7 +287,7 @@ HVCI/驱动限制下读不到封装温度；ACPI 区域温度不是封装温度�
 和任务管理器/资源管理器一致，便于识别；系统伪进程保持原名。
 
 **和 pretix/slowtop 是同一个吗？**
-不是。那是 PostgreSQL 慢查询分析工具；slowtop 是 Windows 系统监视器。
+不是。那是 PostgreSQL 慢查询分析工具；isSlow 是 Windows 系统监视器。
 
 **为什么用 PowerShell？**
 零依赖、系统自带、便于审计和二次修改；`.cmd` 启动器会绕过执行策略。
@@ -295,7 +298,7 @@ HVCI/驱动限制下读不到封装温度；ACPI 区域温度不是封装温度�
 
 - 监视器本身不发起网络请求。
 - 只读系统计数器；不修改注册表、服务、驱动。
-- 安装器只把文件复制到 `%USERPROFILE%\bin\slowtop` 并添加用户 PATH。
+- 安装器只把文件复制到 `%USERPROFILE%\bin\isslow` 并添加用户 PATH。
 - 建议从 Release 下载并校验 SHA256；`irm | iex` 只用于安装脚本，运行前可先下载审阅。
 
 ---
@@ -317,7 +320,7 @@ HVCI/驱动限制下读不到封装温度；ACPI 区域温度不是封装温度�
 欢迎 Issue / PR。提交前请运行：
 
 ```powershell
-.\tests\Slowtop.Tests.ps1
+.\tests\isslow.Tests.ps1
 ```
 
 并确认 PowerShell 5.1 / 7、20–200 列布局、ASCII 输出正常。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。

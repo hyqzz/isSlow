@@ -22,20 +22,20 @@ jobs:
         shell: powershell
         run: |
           $t = $null; $e = $null
-          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\slowtop.ps1", [ref]$t, [ref]$e) | Out-Null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\isslow.ps1", [ref]$t, [ref]$e) | Out-Null
           if ($e.Count) { $e | ForEach-Object { Write-Error $_.Message }; exit 1 }
 
       - name: Parse (PowerShell 7)
         shell: pwsh
         run: |
           $t = $null; $e = $null
-          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\slowtop.ps1", [ref]$t, [ref]$e) | Out-Null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\isslow.ps1", [ref]$t, [ref]$e) | Out-Null
           if ($e.Count) { $e | ForEach-Object { Write-Error $_.Message }; exit 1 }
 
       - name: Smoke test (one frame)
         shell: pwsh
         run: |
-          $o = & .\slowtop.ps1 -Once -Cols 100
+          $o = & .\isslow.ps1 -Once -Cols 100
           if (-not $o -or $o.Count -lt 10) { throw 'unexpected output' }
           $text = $o -join "`n"
           if ($text -notmatch 'SORT\[') { throw 'footer missing' }
@@ -43,16 +43,16 @@ jobs:
 
       - name: Layout, JSON and CLI tests
         shell: pwsh
-        run: .\tests\Slowtop.Tests.ps1
+        run: .\tests\isslow.Tests.ps1
 
       - name: Installer (temp dir, no PATH change)
         shell: pwsh
         run: |
-          $dir = Join-Path $env:TEMP 'slowtop-ci'
+          $dir = Join-Path $env:TEMP 'isslow-ci'
           .\install.ps1 -InstallDir $dir -NoPath
-          if (-not (Test-Path (Join-Path $dir 'lib\slowtop.ps1'))) { throw 'lib copy missing' }
-          if (Test-Path (Join-Path $dir 'slowtop.ps1')) { throw 'flat .ps1 should not be on PATH' }
-          & (Join-Path $dir 'slowtop.cmd') -Once -Cols 80 | Out-Null
+          if (-not (Test-Path (Join-Path $dir 'lib\isslow.ps1'))) { throw 'lib copy missing' }
+          if (Test-Path (Join-Path $dir 'isslow.ps1')) { throw 'flat .ps1 should not be on PATH' }
+          & (Join-Path $dir 'isslow.cmd') -Once -Cols 80 | Out-Null
           .\uninstall.ps1 -InstallDir $dir -NoPath
           if (Test-Path $dir) { throw 'uninstall left files behind' }
 
@@ -60,5 +60,5 @@ jobs:
         shell: pwsh
         run: |
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
-          $r = Invoke-ScriptAnalyzer -Path .\slowtop.ps1 -Severity Error
+          $r = Invoke-ScriptAnalyzer -Path .\isslow.ps1 -Severity Error
           if ($r) { $r | Format-Table -AutoSize | Out-String | Write-Host; exit 1 }

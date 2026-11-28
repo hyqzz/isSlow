@@ -6,8 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        This helps build the compatibility matrix. Run `slowtop -Once -Cols 120`
-        and `slowtop -Json`, then fill in what is shown.
+        This helps build the compatibility matrix. Run `isslow -Once -Cols 120`
+        and `isslow -Json`, then fill in what is shown.
   - type: input
     id: model
     attributes:
@@ -46,7 +46,7 @@ body:
     id: notes
     attributes:
       label: Notes / wrong values
-      description: Include the `slowtop -Once -Cols 120` output if possible.
+      description: Include the `isslow -Once -Cols 120` output if possible.
       render: text
   - type: input
     id: hvci

@@ -2,13 +2,13 @@
 
 ## Before opening an issue
 
-1. Install the latest [Release](https://github.com/hyqzz/slowtop/releases).
+1. Install the latest [Release](https://github.com/hyqzz/isSlow/releases).
 2. Run:
 
    ```powershell
-   slowtop -Version
-   slowtop -Once -Cols 100
-   slowtop -Log
+   isslow -Version
+   isslow -Once -Cols 100
+   isslow -Log
    ```
 
 3. Check [FAQ.md](FAQ.md) and existing issues/discussions.
@@ -18,8 +18,8 @@
 - Windows version (`winver`) and PowerShell version (`$PSVersionTable`).
 - Terminal or SSH client (Windows Terminal, conhost, VS Code, Termux, ...).
 - CPU and GPU model.
-- The relevant output of `slowtop -Once -Cols 100` (redact process names you do not want to share).
-- The tail of `%LOCALAPPDATA%\slowtop\slowtop.log` if the issue is layout/resizing.
+- The relevant output of `isslow -Once -Cols 100` (redact process names you do not want to share).
+- The tail of `%LOCALAPPDATA%\isslow\isslow.log` if the issue is layout/resizing.
 - Whether HVCI / Memory Integrity is enabled.
 
 ## Where to ask

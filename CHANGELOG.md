@@ -1,9 +1,19 @@
 # Changelog
 
+## v3.0.0 - 2026-11-28
+
+- Brand/display name is now **isSlow**; the command, file names, install
+  paths, URLs and release assets use lowercase **isslow**.
+- JSON schema is now `isslow.snapshot.v1`, with `"name": "isSlow"` and
+  `"version": "3.0.0"`.
+- README, FAQ, release notes, Scoop manifest and assets follow the same
+  display/machine casing contract.
+- Renamed the product and command; old links redirect.
+
 ## v2.1.0 - 2026-11-28
 
 - Added `-Version`.
-- Added `-Json` (`slowtop.snapshot.v1`) for scripts, CI and AI agents.
+- Added `-Json` (`isslow.snapshot.v1`) for scripts, CI and AI agents.
 - Added layout/JSON/CLI tests and wired them into CI.
 - Added tag-triggered release workflow (zip + SHA256 + GitHub Release).
 - Added FAQ, roadmap, support, code of conduct, issue forms and PR template.
@@ -33,9 +43,9 @@
 
 ## v2.0.0 - 2026-11-28
 
-- Renamed the project and command from `isslow` to `slowtop`; the repository
-  is now `hyqzz/slowtop`. This is a breaking rename: install paths, launchers,
-  cache/log paths and install URLs all use the new name.
+- Renamed the project; the repository is now `hyqzz/isSlow`. This was a
+  breaking rename: install paths, launchers, cache/log paths and install URLs
+  changed with the new name.
 - Moved the CPU/GPU/VRAM/MEM/COMMIT summary above the per-core grid; the core
   grid now sits between the summary and the process table.
 
@@ -70,5 +80,5 @@ Initial public release.
 - English dashboard abbreviations: CPU / GPU / VRAM / MEM / COMMIT / PRIO / IDLE.
 - Adaptive layout from 20 columns, full-height rendering over SSH.
 - Built-in CPU turbo library (253 models).
-- One-line installer; the script lives in `lib\` so `slowtop` always resolves to
+- One-line installer; the script lives in `lib\` so `isslow` always resolves to
   the `.cmd` launcher and is not blocked by the PowerShell execution policy.

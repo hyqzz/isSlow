@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="645" viewBox="0 0 1080 645">
 <rect width="100%" height="100%" fill="#0b0f14"/>
-<text x="26" y="38" font-family="Consolas, 'Courier New', monospace" font-size="22" font-weight="bold" fill="#e6edf3">SLOWTOP&#160;-&#160;same&#160;load,&#160;no&#160;limit.</text>
+<text x="26" y="38" font-family="Consolas, 'Courier New', monospace" font-size="22" font-weight="bold" fill="#e6edf3">isSlow&#160;-&#160;same&#160;load,&#160;no&#160;limit.</text>
 <text x="26" y="61" font-family="Consolas, 'Courier New', monospace" font-size="14" fill="#8b949e">94%&#160;CPU&#160;at&#160;4.42&#160;GHz&#160;-&#160;Max&#160;4.80&#160;GHz&#160;-&#160;68.0C&#160;-&#160;GPU&#160;99%&#160;at&#160;2850&#160;MHz</text>
-<text xml:space="preserve" x="26" y="78" font-family="Consolas, 'Courier New', monospace" font-size="14" fill="#c9d1d9">&#160;SLOWTOP&#160;&#160;i7-12800HX&#160;&#160;16C/24T&#160;&#160;RTX&#160;4070&#160;Laptop&#160;GPU&#160;&#160;09:41:00&#160;&#160;1-12/12</text>
+<text xml:space="preserve" x="26" y="78" font-family="Consolas, 'Courier New', monospace" font-size="14" fill="#c9d1d9">&#160;isSlow&#160;&#160;i7-12800HX&#160;&#160;16C/24T&#160;&#160;RTX&#160;4070&#160;Laptop&#160;GPU&#160;&#160;09:41:00&#160;&#160;1-12/12</text>
 <text xml:space="preserve" x="26" y="95" font-family="Consolas, 'Courier New', monospace" font-size="14" fill="#c9d1d9"></text>
 <text xml:space="preserve" x="26" y="112" font-family="Consolas, 'Courier New', monospace" font-size="14" fill="#c9d1d9">P0&#160;&#160;#########-&#160;&#160;94%&#160;&#160;4.42G&#160;&#160;&#160;P8&#160;&#160;#########-&#160;&#160;94%&#160;&#160;4.62G&#160;&#160;&#160;E0&#160;&#160;#########-&#160;&#160;92%&#160;~3.02G</text>
 <text xml:space="preserve" x="26" y="129" font-family="Consolas, 'Courier New', monospace" font-size="14" fill="#c9d1d9">P1&#160;&#160;##########&#160;&#160;96%&#160;&#160;4.45G&#160;&#160;&#160;P9&#160;&#160;#########-&#160;&#160;93%&#160;&#160;4.64G&#160;&#160;&#160;E1&#160;&#160;#########-&#160;&#160;94%&#160;~3.04G</text>

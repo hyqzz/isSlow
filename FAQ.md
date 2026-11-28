@@ -1,12 +1,12 @@
 # FAQ
 
-## What is slowtop?
+## What is isSlow?
 
 A zero-dependency Windows terminal monitor that shows per-core clocks, CPU/GPU temperatures, VRAM, commit charge and a process table on one screen. It answers: **is this machine/task heavy, or throttled?**
 
 ## Is it safe? Does it send data anywhere?
 
-It is read-only. It does not change system state, install services, load kernel drivers, or make network requests. It writes only caches and optional diagnostics under `%LOCALAPPDATA%\slowtop`.
+It is read-only. It does not change system state, install services, load kernel drivers, or make network requests. It writes only caches and optional diagnostics under `%LOCALAPPDATA%\isslow`.
 
 ## Does it need administrator rights?
 
@@ -14,11 +14,11 @@ No. NVIDIA clocks/temps come from `nvidia-smi`, which does not need admin.
 
 ## Why is CPU temperature shown as ACPI?
 
-Reading the CPU package temperature needs a kernel driver. With HVCI (Memory Integrity) enabled, the driver is blocked, so slowtop falls back to the ACPI thermal zone and labels the source. The ACPI value is not the package temperature.
+Reading the CPU package temperature needs a kernel driver. With HVCI (Memory Integrity) enabled, the driver is blocked, so isSlow falls back to the ACPI thermal zone and labels the source. The ACPI value is not the package temperature.
 
 ## Why is E-core frequency marked `~`?
 
-Windows exposes core performance as a percentage of a base clock. E-core base is not exposed per core, so slowtop estimates it (default 0.75 × P-core base). Override with `-ECoreBaseMHz`.
+Windows exposes core performance as a percentage of a base clock. E-core base is not exposed per core, so isSlow estimates it (default 0.75 × P-core base). Override with `-ECoreBaseMHz`.
 
 ## Does it support AMD / Intel GPUs?
 
@@ -49,17 +49,17 @@ The frame height is computed from the visible window, and the process table abso
 Yes:
 
 ```powershell
-slowtop -Json | ConvertFrom-Json
+isslow -Json | ConvertFrom-Json
 ```
 
-The schema is `slowtop.snapshot.v1`. `-Check` / threshold exit codes are on the roadmap.
+The schema is `isslow.snapshot.v1`. `-Check` / threshold exit codes are on the roadmap.
 
 ## How do I update or uninstall?
 
-Install again with the one-liner; files are replaced in `%USERPROFILE%\bin\slowtop`. Uninstall:
+Install again with the one-liner; files are replaced in `%USERPROFILE%\bin\isslow`. Uninstall:
 
 ```powershell
-irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/hyqzz/isSlow/main/uninstall.ps1 | iex
 ```
 
 ## Why is the installer a `.ps1` and not an `.exe`?
@@ -71,9 +71,9 @@ An `.exe` would require signing, a build pipeline and antivirus reputation. A re
 Run:
 
 ```powershell
-slowtop -Version
-slowtop -Once -Cols 100
-slowtop -Log
+isslow -Version
+isslow -Once -Cols 100
+isslow -Log
 ```
 
-Include Windows version, PowerShell version, terminal/SSH client, CPU/GPU model, and the relevant part of `%LOCALAPPDATA%\slowtop\slowtop.log`. See [SUPPORT.md](SUPPORT.md).
+Include Windows version, PowerShell version, terminal/SSH client, CPU/GPU model, and the relevant part of `%LOCALAPPDATA%\isslow\isslow.log`. See [SUPPORT.md](SUPPORT.md).

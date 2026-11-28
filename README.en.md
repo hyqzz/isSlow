@@ -1,21 +1,23 @@
-# SLOWTOP (慢吗?)
+# isSlow (慢吗?)
 
 [中文](README.md) · English
 
-[![CI](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/hyqzz/slowtop)](https://github.com/hyqzz/slowtop/releases)
-[![Downloads](https://img.shields.io/github/downloads/hyqzz/slowtop/total)](https://github.com/hyqzz/slowtop/releases)
+[![CI](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hyqzz/isSlow)](https://github.com/hyqzz/isSlow/releases)
+[![Downloads](https://img.shields.io/github/downloads/hyqzz/isSlow/total)](https://github.com/hyqzz/isSlow/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
 
-> **Task Manager tells you it's busy. slowtop tells you it's slow.**
+> **Task Manager tells you it's busy. isSlow tells you it's slow.**
 
-![slowtop demo](assets/demo-slow.svg)
+![isSlow demo](assets/demo-slow.svg)
 
 A zero-dependency Windows terminal system monitor that puts **per-core clocks, CPU/GPU clocks, temperatures, VRAM, commit charge and a process table** on one screen, to answer one question: **is this machine/task heavy, or throttled?**
 
 One PowerShell script. No Python, no driver, no admin, no service. Works in Windows Terminal, conhost, over SSH, and on a phone.
+
+> **isSlow** is the product name; the command is **`isslow`**. File names, paths, URLs and release assets are lowercase for portability.
 
 ---
 
@@ -31,7 +33,7 @@ One PowerShell script. No Python, no driver, no admin, no service. Works in Wind
 
 Healthy vs throttled:
 
-![slowtop healthy](assets/demo-healthy.svg)
+![isSlow healthy](assets/demo-healthy.svg)
 
 ---
 
@@ -43,7 +45,7 @@ Task Manager only shows utilization. During a build, render, transcode or local 
 - **90% + 1.1 GHz + 96°C** — the machine is thermally/power limited.
 - **90% + 1.1 GHz + 60°C** — power limit, driver, power policy or scheduling.
 
-Utilization alone makes those look identical. slowtop puts clocks and temperatures next to load.
+Utilization alone makes those look identical. isSlow puts clocks and temperatures next to load.
 
 ---
 
@@ -59,7 +61,7 @@ Utilization alone makes those look identical. slowtop puts clocks and temperatur
 - Process names include `.exe`; `IDLE`, `System` and other pseudo-processes stay unchanged.
 - Alternate-screen rendering: scrolling never pushes the dashboard away; only the process table scrolls.
 - Full-height rendering over SSH.
-- JSON output: `slowtop -Json` for scripts, CI and AI agents.
+- JSON output: `isslow -Json` for scripts, CI and AI agents.
 - Read-only, no network, no telemetry.
 - Direct Win32 console buffer writes; no ANSI/font-width dependency.
 
@@ -70,32 +72,32 @@ Utilization alone makes those look identical. slowtop puts clocks and temperatur
 ### One line
 
 ```powershell
-irm https://raw.githubusercontent.com/hyqzz/slowtop/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex
 ```
 
 Open a new terminal and run:
 
 ```powershell
-slowtop
+isslow
 ```
 
-If `slowtop` is not found, open a new terminal so PATH refreshes, or run `%USERPROFILE%\bin\slowtop\slowtop.cmd` directly.
+If `isslow` is not found, open a new terminal so PATH refreshes, or run `%USERPROFILE%\bin\isslow\isslow.cmd` directly.
 
 ### Scoop
 
 ```powershell
 scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket
-scoop install slowtop
+scoop install isslow
 ```
 
-Update: `scoop update slowtop`.
+Update: `scoop update isslow`.
 
 ### Manual
 
-1. Download `slowtop-v*.zip` from [Releases](https://github.com/hyqzz/slowtop/releases).
+1. Download `isslow-v*.zip` from [Releases](https://github.com/hyqzz/isSlow/releases).
 2. Extract anywhere.
-3. Run `slowtop.cmd`, or add the folder to PATH and run `slowtop`.
-4. Verify SHA256: `Get-FileHash slowtop-v*.zip -Algorithm SHA256`.
+3. Run `isslow.cmd`, or add the folder to PATH and run `isslow`.
+4. Verify SHA256: `Get-FileHash isslow-v*.zip -Algorithm SHA256`.
 
 ### Requirements
 
@@ -106,7 +108,7 @@ Update: `scoop update slowtop`.
 ### Uninstall
 
 ```powershell
-irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/hyqzz/isSlow/main/uninstall.ps1 | iex
 ```
 
 ---
@@ -114,11 +116,11 @@ irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
 ## Usage
 
 ```powershell
-slowtop                 # live, 1000 ms
-slowtop -Interval 500   # 500 ms
-slowtop -Once           # one plain-text frame
-slowtop -Json           # one JSON snapshot
-slowtop -Version        # version
+isslow                 # live, 1000 ms
+isslow -Interval 500   # 500 ms
+isslow -Once           # one plain-text frame
+isslow -Json           # one JSON snapshot
+isslow -Version        # version
 ```
 
 ### Keys
@@ -147,23 +149,24 @@ slowtop -Version        # version
 | `-ECoreBaseMHz <m>` | E-core base override |
 | `-NoHybrid` | Treat all cores as P-cores |
 | `-NoLhm` | Skip LibreHardwareMonitor probe |
-| `-Log` | Diagnostics to `%LOCALAPPDATA%\slowtop\slowtop.log` |
+| `-Log` | Diagnostics to `%LOCALAPPDATA%\isslow\isslow.log` |
 | `-Version` | Version |
 
-Full help: `slowtop -Help`.
+Full help: `isslow -Help`.
 
 ### JSON
 
 ```powershell
-slowtop -Json | ConvertFrom-Json
+isslow -Json | ConvertFrom-Json
 ```
 
 Excerpt:
 
 ```json
 {
-  "schema": "slowtop.snapshot.v1",
-  "version": "2.1.0",
+  "schema": "isslow.snapshot.v1",
+  "name": "isSlow",
+  "version": "3.0.0",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -228,7 +231,7 @@ Table  NAME PID PRIO CPU% MEM GPU% VRAM
 
 ## Compared with
 
-| | Task Manager | HWiNFO | nvidia-smi | slowtop |
+| | Task Manager | HWiNFO | nvidia-smi | isSlow |
 |---|---|---|---|---|
 | Terminal / SSH | ❌ | ❌ | ✅ (GPU only) | ✅ |
 | No install / no admin | built-in | install | driver | ✅ one script |
@@ -238,7 +241,7 @@ Table  NAME PID PRIO CPU% MEM GPU% VRAM
 | Process table | ✅ | ❌ | ❌ | ✅ |
 | JSON output | ❌ | ❌ | limited | ✅ |
 
-This is not a replacement for HWiNFO's deep sensor coverage. slowtop is the fastest way to see "is it slow?" in a terminal, especially over SSH/phone.
+This is not a replacement for HWiNFO's deep sensor coverage. isSlow is the fastest way to see "is it slow?" in a terminal, especially over SSH/phone.
 
 ---
 
@@ -267,7 +270,7 @@ This is not a replacement for HWiNFO's deep sensor coverage. slowtop is the fast
 ## FAQ
 
 **Is it safe?**  
-Read-only. No system changes, services, drivers, network or telemetry. It writes only caches/logs under `%LOCALAPPDATA%\slowtop`.
+Read-only. No system changes, services, drivers, network or telemetry. It writes only caches/logs under `%LOCALAPPDATA%\isslow`.
 
 **Does it need admin?**  
 No. `nvidia-smi` does not need admin either.
@@ -290,7 +293,7 @@ No. That is `pretix/slowtop`; this is a Windows system monitor.
 
 - The monitor makes no network requests.
 - Read-only counters; no registry/service/driver changes.
-- The installer only copies to `%USERPROFILE%\bin\slowtop` and adds the user PATH.
+- The installer only copies to `%USERPROFILE%\bin\isslow` and adds the user PATH.
 - Prefer the Release zip and verify SHA256; review `install.ps1` before piping it to `iex`.
 
 ---
@@ -312,7 +315,7 @@ See [ROADMAP.md](ROADMAP.md).
 Issues and PRs welcome. Before a PR:
 
 ```powershell
-.\tests\Slowtop.Tests.ps1
+.\tests\isslow.Tests.ps1
 ```
 
 Also check PowerShell 5.1/7, widths 20–200, and ASCII output. See [CONTRIBUTING.md](CONTRIBUTING.md).
