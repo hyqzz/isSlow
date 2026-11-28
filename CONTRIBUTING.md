@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for taking a look at ISSLOW.
+Thanks for taking a look at SLOWTOP.
 
 ## Ground rules
 
@@ -14,20 +14,20 @@ Thanks for taking a look at ISSLOW.
 1. Parse-check under both shells:
    ```powershell
    $t=$null; $e=$null
-   [System.Management.Automation.Language.Parser]::ParseFile("$PWD\isslow.ps1",[ref]$t,[ref]$e) | Out-Null
+   [System.Management.Automation.Language.Parser]::ParseFile("$PWD\slowtop.ps1",[ref]$t,[ref]$e) | Out-Null
    if ($e.Count) { $e | % { $_.Message } }
    ```
 2. Run a smoke test at several widths:
    ```powershell
-   .\isslow.ps1 -Once -Cols 120
-   .\isslow.ps1 -Once -Cols 80
-   .\isslow.ps1 -Once -Cols 40
+   .\slowtop.ps1 -Once -Cols 120
+   .\slowtop.ps1 -Once -Cols 80
+   .\slowtop.ps1 -Once -Cols 40
    ```
 3. Run the installer into a temp folder:
    ```powershell
-   .\install.ps1 -InstallDir "$env:TEMP\isslow-test" -NoPath
-   & "$env:TEMP\isslow-test\isslow.cmd" -Once
-   .\uninstall.ps1 -InstallDir "$env:TEMP\isslow-test" -NoPath
+   .\install.ps1 -InstallDir "$env:TEMP\slowtop-test" -NoPath
+   & "$env:TEMP\slowtop-test\slowtop.cmd" -Once
+   .\uninstall.ps1 -InstallDir "$env:TEMP\slowtop-test" -NoPath
    ```
 
 ## Reporting bugs
@@ -36,5 +36,5 @@ Include:
 
 - Windows version and PowerShell version (`$PSVersionTable`).
 - Whether you are on a local terminal or over SSH.
-- The output of `isslow -Once -Cols 100` (redact process names you do not want to share).
-- `isslow -Log` output if the problem is about layout or resizing.
+- The output of `slowtop -Once -Cols 100` (redact process names you do not want to share).
+- `slowtop -Log` output if the problem is about layout or resizing.

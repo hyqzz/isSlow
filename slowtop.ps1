@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ISSLOW - a read-only Windows system monitor for answering "is it slow?"
+    SLOWTOP - a read-only Windows system monitor for answering "is it slow?"
 
 .DESCRIPTION
     Per-core usage/frequency at the top, then CPU/GPU/VRAM/MEM/COMMIT,
@@ -58,13 +58,13 @@
     Skip LibreHardwareMonitor probe and use the ACPI zone temperature.
 
 .EXAMPLE
-    isslow
+    slowtop
 .EXAMPLE
-    isslow -Interval 500
+    slowtop -Interval 500
 .EXAMPLE
-    isslow -Once
+    slowtop -Once
 .EXAMPLE
-    isslow -Once -Cols 60 -Ascii
+    slowtop -Once -Cols 60 -Ascii
 #>
 [CmdletBinding()]
 param(
@@ -95,7 +95,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
-$script:LogFile = Join-Path $env:LOCALAPPDATA 'isslow\isslow.log'
+$script:LogFile = Join-Path $env:LOCALAPPDATA 'slowtop\slowtop.log'
 
 function Write-Diag([string]$msg) {
     if (-not $Log) { return }
@@ -109,10 +109,10 @@ function Write-Diag([string]$msg) {
 if ($Help) {
     [Console]::Out.WriteLine(@"
 
-ISSLOW - Windows system monitor (read-only)
+SLOWTOP - Windows system monitor (read-only)
 
 Usage:
-  isslow [options]
+  slowtop [options]
 
 Options:
   -Interval <ms>      refresh interval, default 1000, min 100
@@ -127,7 +127,7 @@ Options:
   -Ascending          initial ascending order (default descending)
   -ScrollTo <n>       initial process scroll row
   -ForceClear         force clear-screen rendering mode
-  -Log                write size/environment diagnostics to %LOCALAPPDATA%\isslow\isslow.log
+  -Log                write size/environment diagnostics to %LOCALAPPDATA%\slowtop\slowtop.log
   -NoLhm              skip LibreHardwareMonitor probe
   -ECoreBaseMHz <m>   E-core base clock, default 0.75 x P-core base
   -NoHybrid           treat all cores as P-cores
@@ -449,7 +449,7 @@ public static class SysMonOut
 # 首次运行编译一次并缓存为 DLL，后续启动直接加载（约快 2 秒）。
 # 按 PowerShell 版本分别缓存，避免 .NET Framework 与 .NET Core 程序集混用。
 if (-not ('SysMonOut' -as [type])) {
-    $nativeDir = Join-Path $env:LOCALAPPDATA 'isslow'
+    $nativeDir = Join-Path $env:LOCALAPPDATA 'slowtop'
     try { if (-not (Test-Path $nativeDir)) { New-Item -ItemType Directory -Force -Path $nativeDir | Out-Null } } catch { }
     $edition = 'Desktop'
     if ($PSVersionTable.PSEdition) { $edition = [string]$PSVersionTable.PSEdition }
@@ -867,7 +867,7 @@ foreach ($n in $names) {
 $script:Temp = $null
 $script:TempSource = 'N/A'
 $script:Lhm = $null
-$probeDir = Join-Path $env:LOCALAPPDATA 'isslow'
+$probeDir = Join-Path $env:LOCALAPPDATA 'slowtop'
 $probeFile = Join-Path $probeDir 'temp-probe.json'
 $skipLhm = $false
 if (-not $NoLhm -and (Test-Path $probeFile)) {
@@ -1373,9 +1373,9 @@ function Build-Frame {
 
     # 标题：CPU 规格 → GPU 型号 → 时间
     if ($w -lt 30) {
-        $title = ' ISSLOW  ' + $script:CoreCount + 'C/' + $script:ThreadCount + 'T'
+        $title = ' SLOWTOP  ' + $script:CoreCount + 'C/' + $script:ThreadCount + 'T'
     } else {
-        $title = ' ISSLOW  ' + $script:CpuShort + '  ' + $script:CoreCount + 'C/' + $script:ThreadCount + 'T'
+        $title = ' SLOWTOP  ' + $script:CpuShort + '  ' + $script:CoreCount + 'C/' + $script:ThreadCount + 'T'
         $gpuName = ''
         if ($g.Name) {
             $gpuName = ([string]$g.Name -replace '^NVIDIA\s+', '' -replace '^GeForce\s+', '').Trim()
@@ -1394,7 +1394,7 @@ function Build-Frame {
     }
     [void]$lines.Add($title)
 
-    # ---- 每核网格（最上面）：从上到下、从左到右（列优先）----
+    # ---- 每核网格（先算好，汇总之后显示在中间）：从上到下、从左到右（列优先）----
     # 高度预算：标题1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(动态)；至少给进程 3 行
     $footerLines = Get-FooterLines $w
     $fixed = 1 + 4 + 5 + 1 + $footerLines.Count
@@ -1453,13 +1453,9 @@ function Build-Frame {
         [void]$kept.Add(' ... +' + ($count - $shown) + ' CORES')
         $coreRows = $kept
     }
-    foreach ($r in $coreRows) { [void]$lines.Add($r) }
-    [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
-    [void]$lines.Add('')
-
-    # ---- 汇总：CPU / GPU / 显存 / 内存 / 提交 ----
+    # ---- 汇总（最上面）：CPU / GPU / 显存 / 内存 / 提交 ----
     # 统一列：标签 7 列 + 等长条 + 百分比 4 列 + 主值列 + 附加信息列。
-    # 所有行的条、百分比、主值都从同一列开始，整行与进程表同宽。
+    # 汇总内部逐列对齐。
     $u = $Snap.TotalUsage
     $tempStr = Format-Temp $Snap.Temp
     $gu = if ($g.Util -ne $null) { [double]$g.Util } else { 0.0 }
@@ -1587,6 +1583,11 @@ function Build-Frame {
     [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
     [void]$lines.Add('')
 
+    # ---- 每核网格（中间）----
+    foreach ($r in $coreRows) { [void]$lines.Add($r) }
+    [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
+    [void]$lines.Add('')
+
     # ---- 进程表（最下面）----
     $procRows = $h - $lines.Count - 1 - $footerLines.Count
     if ($procRows -lt 0) { $procRows = 0 }
@@ -1595,7 +1596,7 @@ function Build-Frame {
     $script:ProcPage = $procRows
 
     if ($w -ge 66) {
-        # 名称列吸收剩余宽度，让数值列贴住右边缘，与上方每核/汇总同宽
+        # 名称列吸收剩余宽度，让数值列贴住右边缘
         $nameW = [Math]::Max(8, $w - 42)
         $pidW = 6; $prioW = 6; $cpuW = 6; $memW = 7; $gpuW = 4; $vramW = 7
         $prioLabel = 'PRIO'
@@ -1920,7 +1921,7 @@ finally {
     if ($Profile) {
         try {
             $script:Prof['renderMode'] = $script:RenderMode
-            $script:Prof | ConvertTo-Json | Set-Content -Path (Join-Path $env:TEMP 'sysmon-profile.json') -Encoding UTF8
+            $script:Prof | ConvertTo-Json | Set-Content -Path (Join-Path $env:TEMP 'slowtop-profile.json') -Encoding UTF8
         } catch { }
     }
 }

@@ -1,11 +1,11 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ISSLOW uninstaller: removes %USERPROFILE%\bin\isslow and its user PATH entry.
+    SLOWTOP uninstaller: removes %USERPROFILE%\bin\slowtop and its user PATH entry.
 #>
 [CmdletBinding()]
 param(
-    [string]$InstallDir = (Join-Path $env:USERPROFILE 'bin\isslow'),
+    [string]$InstallDir = (Join-Path $env:USERPROFILE 'bin\slowtop'),
     [switch]$NoPath
 )
 
@@ -26,4 +26,4 @@ if (Test-Path $InstallDir) {
     Write-Host "Removed $InstallDir"
 }
 
-Write-Host "ISSLOW uninstalled. Open a NEW terminal for the PATH change to take effect."
+Write-Host "SLOWTOP uninstalled. Open a NEW terminal for the PATH change to take effect."

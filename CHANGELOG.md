@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.0.0 - 2026-11-28
+
+- Renamed the project and command from `isslow` to `slowtop`; the repository
+  is now `hyqzz/slowtop`. This is a breaking rename: install paths, launchers,
+  cache/log paths and install URLs all use the new name.
+- Moved the CPU/GPU/VRAM/MEM/COMMIT summary above the per-core grid; the core
+  grid now sits between the summary and the process table.
+
 ## v1.0.1 - 2026-11-28
 
 UI refinements.
@@ -31,5 +39,5 @@ Initial public release.
 - English dashboard abbreviations: CPU / GPU / VRAM / MEM / COMMIT / PRIO / IDLE.
 - Adaptive layout from 20 columns, full-height rendering over SSH.
 - Built-in CPU turbo library (253 models).
-- One-line installer; the script lives in `lib\` so `isslow` always resolves to
+- One-line installer; the script lives in `lib\` so `slowtop` always resolves to
   the `.cmd` launcher and is not blocked by the PowerShell execution policy.

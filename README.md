@@ -1,37 +1,37 @@
-# 慢吗? (isslow)
+# 慢吗? (slowtop)
 
 [English](README.en.md)
 
-> **ISSLOW** — a zero-dependency Windows system monitor that answers one question: **is it slow?**
+> **SLOWTOP** — a zero-dependency Windows system monitor that answers one question: **is it slow?**
 > Per-core clocks, GPU clocks, temperatures, VRAM and processes in one terminal screen — even over SSH.
 
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/hyqzz/isslow)](https://github.com/hyqzz/isslow/releases)
-[![CI](https://github.com/hyqzz/isslow/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/isslow/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hyqzz/slowtop)](https://github.com/hyqzz/slowtop/releases)
+[![CI](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml)
 
-![ISSLOW - why is it slow](assets/demo-slow.svg)
+![SLOWTOP - why is it slow](assets/demo-slow.svg)
 
 **利用率告诉你「忙不忙」，频率和温度告诉你「为什么慢」。**
 
-任务管理器只能看到 CPU 90%。isslow 还能看到它是在 4.6 GHz 正常跑，还是被压到 1.1 GHz、96°C——后者不是任务重，而是被限制了。
+任务管理器只能看到 CPU 90%。slowtop 还能看到它是在 4.6 GHz 正常跑，还是被压到 1.1 GHz、96°C——后者不是任务重，而是被限制了。
 
 ---
 
 ## 30 秒安装
 
 ```powershell
-irm https://raw.githubusercontent.com/hyqzz/isslow/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/hyqzz/slowtop/main/install.ps1 | iex
 ```
 
 新开一个终端，输入：
 
 ```powershell
-isslow
+slowtop
 ```
 
-如果提示找不到 `isslow`，请新开一个终端让 PATH 生效；也可以直接运行安装目录下的 `isslow.cmd`（它会绕过 PowerShell 执行策略）。
+如果提示找不到 `slowtop`，请新开一个终端让 PATH 生效；也可以直接运行安装目录下的 `slowtop.cmd`（它会绕过 PowerShell 执行策略）。
 
 也可以下载 Release 里的 zip 手动解压，目录加入 PATH 即可。卸载：`uninstall.ps1`。
 
@@ -49,7 +49,7 @@ isslow
 
 正常满载与降频的对比：
 
-![ISSLOW - healthy](assets/demo-healthy.svg)
+![SLOWTOP - healthy](assets/demo-healthy.svg)
 
 ---
 
@@ -71,13 +71,13 @@ isslow
 
 ```
 顶栏   CPU 型号 + GPU 型号 + 核心/线程 + 时间 + 进程范围
-每核（竖排：从上到下，再从左到右）
 汇总   CPU / GPU / VRAM / MEM / COMMIT：标签、条、百分比、主值、附加信息逐列对齐
        CPU    当前频率 / 最大睿频   温度
        GPU    当前核心频率 / 最大频率   温度   功耗
        VRAM   使用量 / 总量   当前/最大显存频率
        MEM    使用量 / 总量   DDR5-5400
        COMMIT 提交量 / 上限
+每核（中间，竖排：从上到下，再从左到右）
 进程表 NAME PID PRIO CPU% MEM GPU% VRAM
 ```
 
@@ -102,7 +102,7 @@ isslow
 | `空格` | 暂停 / 继续 |
 | `q` / `Esc` | 退出 |
 
-命令行参数：`-Interval`（毫秒）、`-Once`（一帧）、`-Sort`、`-Ascending`、`-Cols`、`-Rows`、`-MaxTurboMHz`、`-Log` 等，见 `isslow -Help`。
+命令行参数：`-Interval`（毫秒）、`-Once`（一帧）、`-Sort`、`-Ascending`、`-Cols`、`-Rows`、`-MaxTurboMHz`、`-Log` 等，见 `slowtop -Help`。
 
 ---
 
@@ -119,7 +119,7 @@ isslow
 ## 卸载
 
 ```powershell
-irm https://raw.githubusercontent.com/hyqzz/isslow/main/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
 ```
 
 ## 路线图

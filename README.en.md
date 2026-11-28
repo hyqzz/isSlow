@@ -1,32 +1,32 @@
-# ISSLOW (慢吗?)
+# SLOWTOP (慢吗?)
 
 > A zero-dependency Windows system monitor that answers one question: **is it slow?**
 
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/hyqzz/isslow)](https://github.com/hyqzz/isslow/releases)
-[![CI](https://github.com/hyqzz/isslow/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/isslow/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hyqzz/slowtop)](https://github.com/hyqzz/slowtop/releases)
+[![CI](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml)
 
-![ISSLOW - why is it slow](assets/demo-slow.svg)
+![SLOWTOP - why is it slow](assets/demo-slow.svg)
 
 **Utilization says busy. Clocks and temperatures say why.**
 
-Task Manager shows 90% CPU. ISSLOW also shows whether that is 4.6 GHz of healthy work or 1.1 GHz at 96 °C — the difference between "heavy task" and "throttled".
+Task Manager shows 90% CPU. SLOWTOP also shows whether that is 4.6 GHz of healthy work or 1.1 GHz at 96 °C — the difference between "heavy task" and "throttled".
 
 ## Install
 
 ```powershell
-irm https://raw.githubusercontent.com/hyqzz/isslow/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/hyqzz/slowtop/main/install.ps1 | iex
 ```
 
 Open a new terminal and run:
 
 ```powershell
-isslow
+slowtop
 ```
 
-If `isslow` is not found, open a new terminal so the PATH change takes effect, or run `%USERPROFILE%\bin\isslow\isslow.cmd` directly (it bypasses the PowerShell execution policy for the monitor process).
+If `slowtop` is not found, open a new terminal so the PATH change takes effect, or run `%USERPROFILE%\bin\slowtop\slowtop.cmd` directly (it bypasses the PowerShell execution policy for the monitor process).
 
 ## Read it in 3 seconds
 
@@ -60,7 +60,7 @@ If `isslow` is not found, open a new terminal so the PATH change takes effect, o
 
 ## Limitations
 
-- CPU package temperature needs a kernel driver. With HVCI enabled, ISSLOW falls back to the ACPI zone value and labels it.
+- CPU package temperature needs a kernel driver. With HVCI enabled, SLOWTOP falls back to the ACPI zone value and labels it.
 - E-core frequency is estimated.
 - Max turbo is a static model library; unknown models show `--`.
 - Windows 10 1709+ / Windows 11, PowerShell 5.1 / 7.
@@ -68,7 +68,7 @@ If `isslow` is not found, open a new terminal so the PATH change takes effect, o
 ## Uninstall
 
 ```powershell
-irm https://raw.githubusercontent.com/hyqzz/isslow/main/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
 ```
 
 [中文文档](README.md) · [MIT License](LICENSE)
