@@ -1,6 +1,6 @@
-# 慢吗? (isSlow)
+# isSlow (慢吗?)
 
-[English](README.en.md) · 中文
+[中文](README.md) · English
 
 [![CI](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hyqzz/isSlow)](https://github.com/hyqzz/isSlow/releases)
@@ -10,82 +10,80 @@
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
 
 > **Task Manager tells you it's busy. isSlow tells you it's slow.**
->
-> 任务管理器告诉你「很忙」，isSlow 告诉你「为什么慢」。
 
 ![isSlow demo](assets/demo-slow.svg)
 
-一个零依赖的 Windows 终端系统监视器：把**每逻辑处理器频率、CPU/GPU 时钟、温度、显存、提交量和进程表**放在同一屏，专门回答一个问题——**这台机器/这个任务，是任务重，还是被限流了？**
+A zero-dependency Windows terminal system monitor that puts **per-logical-processor clocks, CPU/GPU clocks, temperatures, VRAM, commit charge and a process table** on one screen, to answer one question: **is this machine/task heavy, or throttled?**
 
-单 PowerShell 脚本，不需要 Python、驱动、管理员，也不需要安装服务；本机终端、Windows Terminal、SSH、手机 Termux 都能用。
+One PowerShell script. No Python, no driver, no admin, no service. Works in Windows Terminal, conhost, over SSH, and on a phone.
 
-> **isSlow** 是产品名；命令是 **`isslow`**。文件名、路径、URL 和 Release 资产使用小写，保证跨平台稳定。
+> **isSlow** is the product name; the command is **`isslow`**. File names, paths, URLs and release assets are lowercase for portability.
 
 ---
 
-## 30 秒判断
+## Read it in 3 seconds
 
-| 你看到 | 说明 |
+| What you see | What it means |
 |---|---|
-| `CPU 96% @ 1.10 GHz · Max 4.80 GHz · 96°C` | 不是单纯忙，是被**功耗/温度限制**了 |
-| `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | 正常满载，任务只是重 |
-| `GPU 99% @ 210 MHz · Max 3105 MHz` | GPU 没跑到该有的时钟，检查驱动/功耗墙 |
-| `COMMIT 95%` | 提交量接近上限，系统开始吃页面文件 |
-| 每个逻辑处理器（例如本机 `P0..P15` / `E0..E7`）一列 | 列优先排列，方便纵向比较；P0–P15 是 8 个 P 核的 16 个逻辑线程，不同机型的数量不同 |
+| `CPU 96% @ 1.10 GHz · Max 4.80 GHz · 96°C` | Not just busy — power/thermal limited |
+| `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | Healthy full load |
+| `GPU 99% @ 210 MHz · Max 3105 MHz` | GPU is not reaching its clock |
+| `COMMIT 95%` | Commit charge near the limit; paging starts |
+| Each logical processor (e.g. `P0..P15` / `E0..E7` on this 8P+8E machine) in a column | Column-major; labels and counts vary by CPU topology |
 
-正常满载与降频的对比：
+Healthy vs throttled:
 
 ![isSlow healthy](assets/demo-healthy.svg)
 
 ---
 
-## 为什么需要它
+## Why it exists
 
-任务管理器只告诉你 CPU 90%。但在编译、渲染、转码、跑本地大模型时，真正的问题是：
+Task Manager only shows utilization. During a build, render, transcode or local LLM run:
 
-- **90% + 4.6 GHz + 70°C**：任务确实重，机器正常。
-- **90% + 1.1 GHz + 96°C**：任务不重，是机器被热/功耗墙压住了。
-- **90% + 1.1 GHz + 60°C**：可能是功耗墙、驱动、电源策略或调度问题。
+- **90% + 4.6 GHz + 70°C** — the task is heavy, the machine is fine.
+- **90% + 1.1 GHz + 96°C** — the machine is thermally/power limited.
+- **90% + 1.1 GHz + 60°C** — power limit, driver, power policy or scheduling.
 
-只看占用率，这三种情况长得一模一样。isSlow 把**频率和温度**放在占用率旁边，让你一眼区分。
-
----
-
-## 功能
-
-- **每逻辑处理器使用率 + 当前频率**：P/E 标签数量随 CPU 拓扑变化（本机示例为 8P+8E，P0–P15 是 P 核的 16 个逻辑线程）；E 核始终用 EBase/`-ECoreBaseMHz` 估算并标 `~`。
-- **CPU Speed（任务管理器口径）/ 最大睿频 / 温度**：最大睿频来自内置 253 个 Intel/AMD 型号库，也可 `-MaxTurboMHz` 覆盖。
-- **GPU**：使用率/专用显存来自 WDDM（Task Manager 口径）；当前/最大核心频率、温度、功耗、显存频率来自 `nvidia-smi`。
-- **每进程 GPU% 与显存**：GPU% 取 WDDM 最忙引擎（Task Manager 口径），VRAM 为专用显存。
-- **进程表**：CPU%、工作集（私有+共享）、优先级、GPU%、VRAM；N/I/P/C/G/M/V 排序，方向切换，Up/Down、PgUp/PgDn、Home/End 滚动。
-- **10 格进度条**：每逻辑处理器和汇总统一 10 格，窄屏也有紧凑布局。
-- **汇总列对齐**：CPU Speed/GPU 当前频率贴近使用量，最大频率带 `Max` 标签放在下一列首位。
-- **进程名带 `.exe` 后缀**：`chrome.exe`、`ffmpeg.exe`；`IDLE`、`System` 等系统伪进程保持原样。
-- **备用屏幕渲染**：滚轮不会把整屏推走，只有进程表随按键滚动，退出恢复原终端。
-- **全高度填充**：进程表填满窗口，不会只显示一半。
-- **JSON 输出**：`isslow -Json` 给脚本、CI、AI agent 使用。
-- **只读、无网络、无遥测**：不修改系统状态，不上传数据。
-- **SSH/手机友好**：直写 Win32 控制台缓冲区，不依赖 ANSI/字体宽度。
+Utilization alone makes those look identical. isSlow puts clocks and temperatures next to load.
 
 ---
 
-## 安装
+## Features
 
-### 一行安装（推荐）
+- Per-logical-processor usage and current clock; P/E labels follow the CPU topology (this machine: 8P+8E, P0–P15 are the P-core threads). E cores always use the EBase/`-ECoreBaseMHz` estimate and are marked `~`.
+- CPU Speed (Task Manager metric) / max turbo / temperature; 253-model Intel/AMD turbo library; `-MaxTurboMHz` override.
+- **GPU**: utilization/dedicated VRAM from WDDM (Task Manager metric); current/max core clocks, temperature, power and memory clock from `nvidia-smi`.
+- **Per-process GPU% and VRAM**: GPU% is the busiest WDDM engine (Task Manager metric); VRAM is dedicated memory.
+- Process table: CPU%, working set (private + shared), priority, GPU%, VRAM; sort N/I/P/C/G/M/V, toggle direction, scroll/page/Home/End.
+- 10-cell percentage bars; compact layouts down to 20 columns.
+- CPU Speed/GPU current clock next to load; max clock in the next column with a `Max` label.
+- Process names include `.exe`; `IDLE`, `System` and other pseudo-processes stay unchanged.
+- Alternate-screen rendering: scrolling never pushes the dashboard away; only the process table scrolls.
+- Full-height rendering over SSH.
+- JSON output: `isslow -Json` for scripts, CI and AI agents.
+- Read-only, no network, no telemetry.
+- Direct Win32 console buffer writes; no ANSI/font-width dependency.
+
+---
+
+## Install
+
+### One line
 
 ```powershell
 irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex
 ```
 
-新开一个终端，输入：
+Open a new terminal and run:
 
 ```powershell
 isslow
 ```
 
-如果提示找不到 `isslow`，请新开终端让 PATH 生效；也可以直接运行 `%LOCALAPPDATA%\Programs\isslow\bin\isslow.cmd`。
+If `isslow` is not found, open a new terminal so PATH refreshes, or run `%LOCALAPPDATA%\Programs\isslow\bin\isslow.cmd` directly.
 
-默认安装到 `%LOCALAPPDATA%\Programs\isslow`：命令在 `bin\`，脚本和数据在 `lib\`，只有 `bin\` 会加入用户 PATH。
+The default install root is `%LOCALAPPDATA%\Programs\isslow`: commands live in `bin\`, the script and data in `lib\`, and only `bin\` is added to the user PATH.
 
 ### Scoop
 
@@ -94,22 +92,22 @@ scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket
 scoop install isslow
 ```
 
-更新：`scoop update isslow`。
+Update: `scoop update isslow`.
 
-### 手动安装
+### Manual
 
-1. 从 [Releases](https://github.com/hyqzz/isSlow/releases) 下载 `isslow-v*.zip`。
-2. 解压到任意目录。
-3. 运行 `isslow.cmd`，或把目录加入 PATH 后运行 `isslow`。
-4. 校验 SHA256：`Get-FileHash isslow-v*.zip -Algorithm SHA256`。
+1. Download `isslow-v*.zip` from [Releases](https://github.com/hyqzz/isSlow/releases).
+2. Extract anywhere.
+3. Run `isslow.cmd`, or add the folder to PATH and run `isslow`.
+4. Verify SHA256: `Get-FileHash isslow-v*.zip -Algorithm SHA256`.
 
-### 要求
+### Requirements
 
 - Windows 10 1709+ / Windows 11
-- PowerShell 5.1 或 PowerShell 7
-- 不需要管理员；NVIDIA GPU 时钟/温度需要 `nvidia-smi`（驱动自带）
+- PowerShell 5.1 or PowerShell 7
+- No admin. NVIDIA GPU clocks/temps require `nvidia-smi` (ships with the driver).
 
-### 卸载
+### Uninstall
 
 ```powershell
 irm https://raw.githubusercontent.com/hyqzz/isSlow/main/uninstall.ps1 | iex
@@ -117,54 +115,54 @@ irm https://raw.githubusercontent.com/hyqzz/isSlow/main/uninstall.ps1 | iex
 
 ---
 
-## 使用
+## Usage
 
 ```powershell
-isslow                 # 实时刷新，默认 1000ms
-isslow -Interval 500   # 500ms 刷新
-isslow -Once           # 输出一帧，适合管道/日志
-isslow -Json           # 输出一帧 JSON，适合脚本/CI/AI agent
-isslow -Version        # 版本
+isslow                 # live, 1000 ms
+isslow -Interval 500   # 500 ms
+isslow -Once           # one plain-text frame
+isslow -Json           # one JSON snapshot
+isslow -Version        # version
 ```
 
-### 按键
+### Keys
 
-| 按键 | 作用 |
+| Key | Action |
 |---|---|
-| `N` `I` `P` `C` `G` `M` `V` | 按 名称 / PID / 优先级 / CPU / GPU / 内存 / 显存 排序；同键再按切换升降序 |
-| `↑` `↓` | 逐行滚动（只滚动进程表） |
-| `PgUp` `PgDn` | 翻页 |
-| `Home` `End` | 跳到开头 / 结尾 |
-| `空格` | 暂停 / 继续 |
-| `q` / `Esc` | 退出 |
+| `N` `I` `P` `C` `G` `M` `V` | Sort by name / PID / priority / CPU / GPU / memory / VRAM; press again to toggle |
+| `↑` `↓` | Scroll the process table only |
+| `PgUp` `PgDn` | Page |
+| `Home` `End` | Jump to start / end |
+| `Space` | Pause / resume |
+| `q` / `Esc` | Quit |
 
-### 参数
+### Options
 
-| 参数 | 说明 |
+| Option | Meaning |
 |---|---|
-| `-Interval <ms>` | 刷新间隔，默认 1000，最小 100 |
-| `-Once` | 输出一帧纯文本后退出 |
-| `-Json` | 输出一帧 JSON 后退出 |
-| `-Duration <sec>` | 运行 N 秒后退出 |
-| `-Cols <n>` / `-Rows <n>` | 覆盖宽高（调试/截图） |
-| `-Sort name\|pid\|prio\|cpu\|gpu\|mem\|vram` | 初始排序 |
-| `-Ascending` | 升序 |
-| `-MaxTurboMHz <m>` | 覆盖 CPU 最大睿频 |
-| `-ECoreBaseMHz <m>` | E 核基准频率覆盖 |
-| `-NoHybrid` | 全部按 P 核显示 |
-| `-NoLhm` | 跳过 LibreHardwareMonitor 探测 |
-| `-Log` | 写入诊断日志 `%LOCALAPPDATA%\isslow\isslow.log` |
-| `-Version` | 版本 |
+| `-Interval <ms>` | Refresh interval, default 1000, min 100 |
+| `-Once` | Print one frame and exit |
+| `-Json` | Print one JSON snapshot and exit |
+| `-Duration <sec>` | Exit after N seconds |
+| `-Cols <n>` / `-Rows <n>` | Override width/height |
+| `-Sort name\|pid\|prio\|cpu\|gpu\|mem\|vram` | Initial sort |
+| `-Ascending` | Ascending |
+| `-MaxTurboMHz <m>` | Override CPU max turbo |
+| `-ECoreBaseMHz <m>` | E-core base override |
+| `-NoHybrid` | Treat all cores as P-cores |
+| `-NoLhm` | Skip LibreHardwareMonitor probe |
+| `-Log` | Diagnostics to `%LOCALAPPDATA%\isslow\isslow.log` |
+| `-Version` | Version |
 
-完整帮助：`isslow -Help`。
+Full help: `isslow -Help`.
 
-### JSON 示例
+### JSON
 
 ```powershell
 isslow -Json | ConvertFrom-Json
 ```
 
-结构（节选）：
+Excerpt:
 
 ```json
 {
@@ -207,134 +205,131 @@ isslow -Json | ConvertFrom-Json
 
 ---
 
-## 界面
+## Layout
 
 ```
-顶栏   CPU 型号 + GPU 型号 + 核心/线程 + 时间 + 进程范围
-（空行）
-每逻辑处理器（最上面，标签随拓扑变化；本机为 P0–P15 / E0–E7，竖排：从上到下，再从左到右）
-汇总   CPU / GPU / VRAM / MEM / COMMIT：标签、条、百分比、主值、附加信息逐列对齐
-       CPU    Speed（任务管理器口径）   最大频率   温度
-       GPU    当前核心频率   最大频率   温度   功耗
-       VRAM   使用量 / 总量   当前/最大显存频率
-       MEM    使用量 / 总量   DDR5-5400
-       COMMIT 提交量 / 上限
-进程表 NAME PID PRIO CPU% MEM GPU% VRAM（窄屏按优先级逐列减少，NAME/PID/CPU% 始终保留）
+Title  CPU model + GPU model + cores/threads + time + process range
+(blank line)
+Cores  column-major, top-to-bottom then left-to-right
+Summary CPU / GPU / VRAM / MEM / COMMIT, columns aligned
+        CPU    Speed (Task Manager metric)   max clock   temperature
+        GPU    current clock   max clock   temperature   power
+        VRAM   used / total    memory clock
+        MEM    used / total    RAM type/speed
+        COMMIT used / limit
+Table  NAME PID PRIO CPU% MEM GPU% VRAM (narrow terminals drop columns by priority; NAME/PID/CPU% stay)
 ```
 
-窄屏下汇总也会省略放不下的次要字段（如 GPU 功耗/显存频率）；表格列按宽度逐级降级，不会把数值从中间截断。
+At narrow widths, secondary summary fields (GPU power/memory clock) are omitted rather than cut mid-value.
 
-进程范围（如 `1-10/410`）固定在按键帮助第 1 行最右端；按键信息放不下时自动换到后续行。
+The process range (for example `1-10/410`) is right-aligned on footer line 1; key help wraps to following lines when needed.
 
-### 数据口径
+### Data sources
 
-- CPU 使用率与进程 CPU 采用 Windows 11 24H2+ Task Manager 同口径：CPU 时间 /（经过时间 × 逻辑处理器数）；旧版 Task Manager 的 `Processor Utility` 口径不同。
-- 汇总 CPU Speed = `_Total % Processor Performance × 基频`，对齐 Task Manager 的 Speed；每逻辑处理器频率是另一项数据，混合 CPU 上 Speed 会高于所有逻辑处理器的算术平均。
-- 频率 = `% Processor Performance × 基准频率`；P 核/非混合优先取 PDH 每实例 `Processor Frequency`，E 核始终用 `EBase`（默认 0.75×P 基频或 `-ECoreBaseMHz`）估算并标 `~`。
-- 进程 CPU% 是占整机比例；`MEM` 是工作集（私有 + 共享），这是项目既定口径，和 Task Manager Processes 默认的私有工作集列会不同。
-- 每进程 GPU% 取 WDDM 各引擎中的最忙引擎（Task Manager 口径）；VRAM 为 WDDM 专用显存。
-- GPU 使用率/专用显存来自 WDDM（Task Manager 口径）；GPU 时钟/温度/功耗来自 `nvidia-smi`（多卡时取第一块 NVIDIA GPU）。
-- CPU 温度优先 LHM（如可用），否则 ACPI 区域温度。
-- 最大睿频来自 `cpu-turbo.json`（Notebookcheck 数据，已用 Intel ARK 抽检）。
-- 任务管理器没有对应项的数据（CPU 温度、每逻辑处理器频率、GPU 时钟/功耗/显存频率）保留为扩展指标，不冒充 Task Manager 字段。
+- CPU usage and process CPU use the Windows 11 24H2+ Task Manager formula: CPU time / (elapsed × logical processors); older Task Manager builds used `Processor Utility`.
+- Summary CPU Speed = `_Total % Processor Performance × base`, matching Task Manager's Speed. Per-logical-processor clocks are separate; on hybrid CPUs the Speed is higher than the arithmetic mean of all logical processors.
+- Clock = `% Processor Performance × base`; P/non-hybrid cores prefer per-instance PDH `Processor Frequency`; E cores always use the EBase estimate (0.75×P base or `-ECoreBaseMHz`) and are marked `~`.
+- Process CPU% is machine-wide; `MEM` is the working set (private + shared), the project's established metric; it differs from Task Manager's default private working set column.
+- Per-process GPU% is the busiest WDDM engine (Task Manager's GPU column); VRAM is WDDM dedicated memory.
+- GPU utilization/dedicated memory come from WDDM (Task Manager's source); GPU clocks/temps/power come from `nvidia-smi` (first NVIDIA GPU when multiple).
+- CPU temperature from LHM when available, otherwise the ACPI zone.
+- Max turbo from `cpu-turbo.json` (Notebookcheck data, spot-checked against Intel ARK).
+- Metrics Task Manager does not expose (CPU temperature, per-logical-processor clocks, GPU clocks/power/memory clock) remain extended values and are not presented as Task Manager fields.
 
 ---
 
-## 与其它工具对比
+## Compared with
 
-| | 任务管理器 | HWiNFO | nvidia-smi | isSlow |
+| | Task Manager | HWiNFO | nvidia-smi | isSlow |
 |---|---|---|---|---|
-| 终端 / SSH | ❌ | ❌ | ✅（仅 GPU） | ✅ |
-| 免安装 / 免管理员 | 内置 | 需安装 | 需驱动 | ✅ 单脚本 |
-| 逻辑处理器频率 | ❌ | ✅ | ❌ | ✅ |
-| CPU 温度 | ❌ | ✅（驱动） | ❌ | ✅（LHM/ACPI） |
-| GPU 时钟/温度 | 有限 | ✅ | ✅ | ✅（NVIDIA） |
-| 进程表 | ✅ | ❌ | ❌ | ✅ |
-| JSON 输出 | ❌ | ❌ | 有限 | ✅ |
+| Terminal / SSH | ❌ | ❌ | ✅ (GPU only) | ✅ |
+| No install / no admin | built-in | install | driver | ✅ one script |
+| Logical CPU clocks | ❌ | ✅ | ❌ | ✅ |
+| CPU temperature | ❌ | ✅ (driver) | ❌ | ✅ (LHM/ACPI) |
+| GPU clocks/temp | limited | ✅ | ✅ | ✅ (NVIDIA) |
+| Process table | ✅ | ❌ | ❌ | ✅ |
+| JSON output | ❌ | ❌ | limited | ✅ |
 
-不是替代 HWiNFO 的深度传感器；isSlow 的定位是**终端里最快看清“慢不慢”**，尤其是在 SSH/手机上。
-
----
-
-## 适用场景
-
-- 编译、渲染、转码时判断是任务重还是降频。
-- 跑 Ollama / LM Studio / 本地大模型时观察 GPU 时钟、温度、功耗。
-- 笔记本/游戏本/Windows 掌机怀疑热墙、功耗墙。
-- 通过 SSH/手机看 Windows 机器，不想开 RDP。
-- 脚本/CI/AI agent 通过 `-Json` 读取快照。
+This is not a replacement for HWiNFO's deep sensor coverage. isSlow is the fastest way to see "is it slow?" in a terminal, especially over SSH/phone.
 
 ---
 
-## 已知限制
+## Use cases
 
-- **Windows only**：当前实现依赖 PDH/Win32。
-- **CPU 封装温度**需要内核驱动；HVCI 开启时读不到，只能显示 ACPI 区域温度（会标注来源）。
-- **E 核频率是估算**（标 `~`）。
-- **GPU 时钟/温度/功耗目前只完整支持 NVIDIA**；AMD/Intel 的每进程 GPU/VRAM 仍可用，但汇总时钟/温度可能显示 `--`。
-- 最大睿频是静态型号库；未知型号显示 `--`，可用 `-MaxTurboMHz` 覆盖。
-- 进程名显示为 `.exe` 形式；`IDLE`、`System` 等系统伪进程不带后缀。
-- `isSlow` 与 [pretix/slowtop](https://github.com/pretix/slowtop)（PostgreSQL 慢查询工具）无关。
+- Builds, renders, transcodes: heavy task vs throttling.
+- Ollama / LM Studio / local LLMs: watch GPU clocks, temperatures and power.
+- Laptops, gaming laptops, Windows handhelds: thermal/power limits.
+- SSH/phone access to a Windows machine without RDP.
+- Scripts, CI and AI agents via `-Json`.
+
+---
+
+## Limitations
+
+- **Windows only** (PDH/Win32).
+- **CPU package temperature** needs a kernel driver; with HVCI it is unavailable and the ACPI zone value is shown (labelled).
+- **E-core clocks are estimated** (`~`).
+- **GPU clocks/temp/power are NVIDIA-only**; per-process GPU/VRAM still works on AMD/Intel.
+- Max turbo is a static model library; unknown models show `--`; override with `-MaxTurboMHz`.
+- Process names use `.exe`; `IDLE`, `System` and pseudo-processes keep their names.
+- Not affiliated with [pretix/slowtop](https://github.com/pretix/slowtop), the PostgreSQL slow-query tool.
 
 ---
 
 ## FAQ
 
-**它安全吗？**
-只读。不修改系统状态、不装服务、不加载驱动、不联网、不收集遥测；只写 `%LOCALAPPDATA%\isslow` 的缓存/日志。
+**Is it safe?**  
+Read-only. No system changes, services, drivers, network or telemetry. It writes only caches/logs under `%LOCALAPPDATA%\isslow`.
 
-**需要管理员吗？**
-不需要。NVIDIA 时钟/温度通过 `nvidia-smi` 读取，也不需要管理员。
+**Does it need admin?**  
+No. `nvidia-smi` does not need admin either.
 
-**为什么 CPU 温度显示 ACPI？**
-HVCI/驱动限制下读不到封装温度；ACPI 区域温度不是封装温度，界面会标注。关闭内存完整性并允许 LHM 后可能读到封装温度。
+**Why ACPI temperature?**  
+With HVCI/driver restrictions the CPU package sensor is unavailable; the ACPI zone value is not the package temperature and is labelled.
 
-**为什么不支持 AMD/Intel GPU 时钟？**
-目前依赖 `nvidia-smi`；AMD/Intel 在 Windows 缺少统一免安装 CLI，正在调研。
+**Why no AMD/Intel GPU clocks yet?**  
+There is no universal zero-install Windows CLI; research is ongoing.
 
-**为什么进程名带 `.exe`？**
-和任务管理器/资源管理器一致，便于识别；系统伪进程保持原名。
+**Why `.exe`?**  
+Matches Task Manager/Explorer; pseudo-processes stay unchanged.
 
-**和 pretix/slowtop 是同一个吗？**
-不是。那是 PostgreSQL 慢查询分析工具；isSlow 是 Windows 系统监视器。
-
-**为什么用 PowerShell？**
-零依赖、系统自带、便于审计和二次修改；`.cmd` 启动器会绕过执行策略。
+**Is this the PostgreSQL tool?**  
+No. That is `pretix/slowtop`; this is a Windows system monitor.
 
 ---
 
-## 安全与隐私
+## Security & privacy
 
-- 监视器本身不发起网络请求。
-- 只读系统计数器；不修改注册表、服务、驱动。
-- 安装器只把文件复制到 `%LOCALAPPDATA%\Programs\isslow`，并只把其 `bin\` 加入用户 PATH。
-- 建议从 Release 下载并校验 SHA256；`irm | iex` 只用于安装脚本，运行前可先下载审阅。
+- The monitor makes no network requests.
+- Read-only counters; no registry/service/driver changes.
+- The installer only copies to `%LOCALAPPDATA%\Programs\isslow` and adds only its `bin\` folder to the user PATH.
+- Prefer the Release zip and verify SHA256; review `install.ps1` before piping it to `iex`.
 
 ---
 
 ## Roadmap
 
-- `-Check` / 阈值退出码，便于 CI 和散热验证
-- AMD / Intel GPU 时钟、温度
-- Linux / macOS 适配
-- 历史数据、告警、导出 CSV
-- 更多语言/本地化
+- `-Check` / threshold exit codes for CI and thermal validation
+- AMD / Intel GPU clocks and temperatures
+- Linux / macOS
+- History, alerts, CSV export
+- More localization
 
-见 [ROADMAP.md](ROADMAP.md)。
+See [ROADMAP.md](ROADMAP.md).
 
 ---
 
-## 贡献
+## Contributing
 
-欢迎 Issue / PR。提交前请运行：
+Issues and PRs welcome. Before a PR:
 
 ```powershell
 .\tests\isslow.Tests.ps1
 ```
 
-并确认 PowerShell 5.1 / 7、20–200 列布局、ASCII 输出正常。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+Also check PowerShell 5.1/7, widths 20–200, and ASCII output. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-如果这个工具帮你省了时间，欢迎 Star；问题和建议请开 Issue 或 Discussion。
+If this saves you time, a Star helps; questions and ideas go to Issues or Discussions.
 
 ## License
 
