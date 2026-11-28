@@ -9,7 +9,7 @@ Initial public release.
 - GPU model in the title bar; GPU usage, clocks, temperature, VRAM and power
   (NVIDIA) in the summary.
 - Aligned summary columns for CPU / GPU / VRAM / MEM / COMMIT, with a shared
-  10-cell percentage bar.
+  10-cell percentage bar and a primary-value column sized to its longest value.
 - Pairs use a compact `value/value unit` form: `3.15/4.80 GHz`,
   `210/3105 MHz`, `14.9/31.7 GB`.
 - Section separators are ASCII underscores with an empty line after each.

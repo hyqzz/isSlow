@@ -1511,7 +1511,6 @@ function Build-Frame {
 
             $comV = (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + ' GB'
             $comX = ''
-            $valW = 20
         } else {
             $cpuV = if ($cpuMax -ne $null) { ('{0:0.00}/{1:0.00}G' -f $cpuNow, $cpuMax) } else { ('{0:0.00}G' -f $cpuNow) }
             $cpuX = $tempStr
@@ -1536,7 +1535,13 @@ function Build-Frame {
             } elseif ($Snap.RamSpeed -gt 0) { $memX = [string]$Snap.RamSpeed }
             $comV = (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + 'G'
             $comX = ''
-            $valW = 13
+        }
+
+        # 主值列宽按实际最长值动态计算，避免旧版 20 格留下的大段空白。
+        $valW = 2
+        foreach ($v in @($cpuV, $gpuV, $vramV, $memV, $comV)) {
+            $dw = Get-DisplayWidth $v
+            if ($dw -gt $valW) { $valW = $dw }
         }
 
         # 所有汇总条统一 10 格；不再按宽度拉长/对齐。
