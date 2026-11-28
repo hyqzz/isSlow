@@ -56,7 +56,7 @@ The schema is `isslow.snapshot.v1`. `-Check` / threshold exit codes are on the r
 
 ## How do I update or uninstall?
 
-Install again with the one-liner; files are replaced in `%USERPROFILE%\bin\isslow`. Uninstall:
+Install again with the one-liner; files are replaced in `%LOCALAPPDATA%\Programs\isslow`. Uninstall:
 
 ```powershell
 irm https://raw.githubusercontent.com/hyqzz/isSlow/main/uninstall.ps1 | iex

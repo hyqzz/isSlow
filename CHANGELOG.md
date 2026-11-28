@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.1.0 - 2026-11-28
+
+- The installer now installs to `%LOCALAPPDATA%\Programs\isslow`: the launcher
+  lives in `bin\`, the script and turbo data in `lib\`, and docs at the root.
+- Only `bin\` is added to the user PATH; comparisons normalize case, trailing
+  backslashes and environment variables so no duplicate entry is created.
+- The launcher resolves the installed `bin` layout, the portable release zip
+  layout, and a flat source checkout.
+- The installer removes its temporary download and extraction directory.
+- The uninstaller removes the new `bin` PATH entry.
+
 ## v3.0.0 - 2026-11-28
 
 - Brand/display name is now **isSlow**; the command, file names, install

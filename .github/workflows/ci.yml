@@ -50,9 +50,10 @@ jobs:
         run: |
           $dir = Join-Path $env:TEMP 'isslow-ci'
           .\install.ps1 -InstallDir $dir -NoPath
+          if (-not (Test-Path (Join-Path $dir 'bin\isslow.cmd'))) { throw 'launcher missing' }
           if (-not (Test-Path (Join-Path $dir 'lib\isslow.ps1'))) { throw 'lib copy missing' }
-          if (Test-Path (Join-Path $dir 'isslow.ps1')) { throw 'flat .ps1 should not be on PATH' }
-          & (Join-Path $dir 'isslow.cmd') -Once -Cols 80 | Out-Null
+          if (Test-Path (Join-Path $dir 'isslow.cmd')) { throw 'launcher must not sit in the install root' }
+          & (Join-Path $dir 'bin\isslow.cmd') -Once -Cols 80 | Out-Null
           .\uninstall.ps1 -InstallDir $dir -NoPath
           if (Test-Path $dir) { throw 'uninstall left files behind' }
 

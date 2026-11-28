@@ -99,7 +99,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '3.0.0'
+$script:AppVersion = '3.1.0'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:LogFile = Join-Path $env:LOCALAPPDATA 'isslow\isslow.log'

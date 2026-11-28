@@ -1,23 +1,32 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    isSlow uninstaller: removes %USERPROFILE%\bin\isslow and its user PATH entry.
+    isSlow uninstaller: removes %LOCALAPPDATA%\Programs\isslow and its user PATH entry.
 #>
 [CmdletBinding()]
 param(
-    [string]$InstallDir = (Join-Path $env:USERPROFILE 'bin\isslow'),
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\isslow'),
     [switch]$NoPath
 )
 
 $ErrorActionPreference = 'Stop'
 
+function Get-NormalizedPath([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value)) { return '' }
+    $Value = [Environment]::ExpandEnvironmentVariables($Value.Trim().Trim('"'))
+    return $Value.TrimEnd('\').ToLowerInvariant()
+}
+
+$binDir = Join-Path $InstallDir 'bin'
+
 if (-not $NoPath) {
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $entries = @($userPath -split ';' | Where-Object { $_ -ne '' -and $_ -ne $InstallDir })
+    [string]$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $target = Get-NormalizedPath $binDir
+    $entries = @($userPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Get-NormalizedPath $_) -ne $target })
     $newPath = $entries -join ';'
     if ($newPath -ne $userPath) {
         [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-        Write-Host "Removed from user PATH: $InstallDir"
+        Write-Host "Removed from user PATH: $binDir"
     }
 }
 

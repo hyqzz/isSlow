@@ -83,7 +83,9 @@ irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex
 isslow
 ```
 
-如果提示找不到 `isslow`，请新开终端让 PATH 生效；也可以直接运行安装目录下的 `%USERPROFILE%\bin\isslow\isslow.cmd`。
+如果提示找不到 `isslow`，请新开终端让 PATH 生效；也可以直接运行 `%LOCALAPPDATA%\Programs\isslow\bin\isslow.cmd`。
+
+默认安装到 `%LOCALAPPDATA%\Programs\isslow`：命令在 `bin\`，脚本和数据在 `lib\`，只有 `bin\` 会加入用户 PATH。
 
 ### Scoop
 
@@ -168,7 +170,7 @@ isslow -Json | ConvertFrom-Json
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -298,7 +300,7 @@ HVCI/驱动限制下读不到封装温度；ACPI 区域温度不是封装温度�
 
 - 监视器本身不发起网络请求。
 - 只读系统计数器；不修改注册表、服务、驱动。
-- 安装器只把文件复制到 `%USERPROFILE%\bin\isslow` 并添加用户 PATH。
+- 安装器只把文件复制到 `%LOCALAPPDATA%\Programs\isslow`，并只把其 `bin\` 加入用户 PATH。
 - 建议从 Release 下载并校验 SHA256；`irm | iex` 只用于安装脚本，运行前可先下载审阅。
 
 ---

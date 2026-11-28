@@ -81,7 +81,9 @@ Open a new terminal and run:
 isslow
 ```
 
-If `isslow` is not found, open a new terminal so PATH refreshes, or run `%USERPROFILE%\bin\isslow\isslow.cmd` directly.
+If `isslow` is not found, open a new terminal so PATH refreshes, or run `%LOCALAPPDATA%\Programs\isslow\bin\isslow.cmd` directly.
+
+The default install root is `%LOCALAPPDATA%\Programs\isslow`: commands live in `bin\`, the script and data in `lib\`, and only `bin\` is added to the user PATH.
 
 ### Scoop
 
@@ -166,7 +168,7 @@ Excerpt:
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -293,7 +295,7 @@ No. That is `pretix/slowtop`; this is a Windows system monitor.
 
 - The monitor makes no network requests.
 - Read-only counters; no registry/service/driver changes.
-- The installer only copies to `%USERPROFILE%\bin\isslow` and adds the user PATH.
+- The installer only copies to `%LOCALAPPDATA%\Programs\isslow` and adds only its `bin\` folder to the user PATH.
 - Prefer the Release zip and verify SHA256; review `install.ps1` before piping it to `iex`.
 
 ---
