@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.2.2 - 2026-11-28
+
+- Removed the wide-screen CPU sparkline that appeared as stray
+  `. : - = + * # @` characters after the temperature. The CPU summary now
+  ends at `Max`/temperature/`ACPI`; no other layout changed.
+
 ## v3.2.1 - 2026-11-28
 
 - Moved the process range (for example `1-10/410`) from the title to the

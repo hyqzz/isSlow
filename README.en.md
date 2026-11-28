@@ -168,7 +168,7 @@ Excerpt:
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",

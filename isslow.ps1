@@ -99,7 +99,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '3.2.1'
+$script:AppVersion = '3.2.2'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:LogFile = Join-Path $env:LOCALAPPDATA 'isslow\isslow.log'
@@ -563,14 +563,11 @@ if ($script:GlyphSet -eq 'unicode') {
     $script:BarEmpty = [string][char]0x2591
     $script:SepChar  = [string][char]0x2500
     $script:DegChar  = [string][char]0x00B0
-    $script:SparkChars = @([string][char]0x2581, [string][char]0x2582, [string][char]0x2583, [string][char]0x2584,
-                           [string][char]0x2585, [string][char]0x2586, [string][char]0x2587, [string][char]0x2588)
 } else {
     $script:BarFill  = '#'
     $script:BarEmpty = '-'
     $script:SepChar  = '_'
     $script:DegChar  = ''
-    $script:SparkChars = @('.', ':', '-', '=', '+', '*', '#', '@')
 }
 
 function New-Bar {
@@ -1330,18 +1327,6 @@ function Format-Temp($t) {
     return ('{0:0.0}' -f [double]$t) + $script:DegChar + 'C'
 }
 
-function New-Spark([double[]]$vals) {
-    if ($vals.Count -eq 0) { return '' }
-    $sb = New-Object System.Text.StringBuilder
-    foreach ($v in $vals) {
-        $x = [Math]::Max(0.0, [Math]::Min(99.999, $v))
-        $i = [int][Math]::Floor($x / 100.0 * 8.0)
-        if ($i -gt 7) { $i = 7 }
-        [void]$sb.Append($script:SparkChars[$i])
-    }
-    return $sb.ToString()
-}
-
 $script:AnsiRe = [regex]'\x1b\[[0-9;?]*[A-Za-z]'
 
 function Limit-Line {
@@ -1703,7 +1688,6 @@ function Build-Frame {
             if ($cpuMax -ne $null) { $cpuX = 'Max ' + ('{0:0.00} GHz' -f $cpuMax) }
             if ($cpuX) { $cpuX += '  ' }
             $cpuX += $tempStr
-            if ($w -ge 118 -and $Snap.History.Count -ge 8) { $cpuX += '  ' + (New-Spark $Snap.History) }
 
             $gpuV = '--'
             if ($gclk -ne $null) {
