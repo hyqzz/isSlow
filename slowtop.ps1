@@ -1478,19 +1478,26 @@ function Build-Frame {
     $cpuNow = $Snap.AvgMhz / 1000.0
     $cpuMax = if ($Snap.MaxTurbo -ne $null -and [double]$Snap.MaxTurbo -gt 0) { [double]$Snap.MaxTurbo / 1000.0 } else { $null }
 
-    if ($w -ge 48) {
+    if ($w -ge 51) {
         $longFmt = ($w -ge 70)
         if ($longFmt) {
-            $cpuV = if ($cpuMax -ne $null) { ('{0:0.00}/{1:0.00} GHz' -f $cpuNow, $cpuMax) } else { ('{0:0.00} GHz' -f $cpuNow) }
-            $cpuX = $tempStr
+            $cpuV = ('{0:0.00} GHz' -f $cpuNow)
+            $cpuX = ''
+            if ($cpuMax -ne $null) { $cpuX = ('{0:0.00} GHz' -f $cpuMax) }
+            if ($cpuX) { $cpuX += '  ' }
+            $cpuX += $tempStr
             if ($w -ge 118 -and $Snap.History.Count -ge 8) { $cpuX += '  ' + (New-Spark $Snap.History) }
 
             $gpuV = '--'
             if ($gclk -ne $null) {
-                $gpuV = if ($gmax -ne $null) { ('{0:0}/{1:0} MHz' -f $gclk, $gmax) } else { ('{0:0} MHz' -f $gclk) }
+                $gpuV = ('{0:0} MHz' -f $gclk)
             } elseif (-not $g.Active) { $gpuV = 'NO NVIDIA SENSOR' }
             $gpuX = ''
-            if ($gt -ne $null) { $gpuX = Format-Temp $gt }
+            if ($gmax -ne $null) { $gpuX = ('{0:0} MHz' -f $gmax) }
+            if ($gt -ne $null) {
+                if ($gpuX) { $gpuX += '  ' }
+                $gpuX += Format-Temp $gt
+            }
             if ($gp -ne $null) {
                 if ($gpuX) { $gpuX += '  ' }
                 $gpuX += ('{0:0.0} W' -f $gp)
@@ -1513,14 +1520,22 @@ function Build-Frame {
             $comV = (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + ' GB'
             $comX = ''
         } else {
-            $cpuV = if ($cpuMax -ne $null) { ('{0:0.00}/{1:0.00}G' -f $cpuNow, $cpuMax) } else { ('{0:0.00}G' -f $cpuNow) }
-            $cpuX = $tempStr
+            $cpuV = ('{0:0.00}G' -f $cpuNow)
+            $cpuX = ''
+            if ($cpuMax -ne $null) { $cpuX = ('{0:0.00}G' -f $cpuMax) }
+            if ($cpuX) { $cpuX += '  ' }
+            $cpuX += $tempStr
 
             $gpuV = '--'
             if ($gclk -ne $null) {
-                $gpuV = if ($gmax -ne $null) { ('{0:0}/{1:0}M' -f $gclk, $gmax) } else { ('{0:0}M' -f $gclk) }
+                $gpuV = ('{0:0}M' -f $gclk)
             } elseif (-not $g.Active) { $gpuV = 'NO NVIDIA SENSOR' }
-            $gpuX = if ($gt -ne $null) { Format-Temp $gt } else { '' }
+            $gpuX = ''
+            if ($gmax -ne $null) { $gpuX = ('{0:0}M' -f $gmax) }
+            if ($gt -ne $null) {
+                if ($gpuX) { $gpuX += '  ' }
+                $gpuX += Format-Temp $gt
+            }
             if (-not $g.Active -and $w -lt 52) { $gpuV = 'NO GPU' }
 
             $vramV = '--'
@@ -1568,16 +1583,23 @@ function Build-Frame {
         foreach ($row in $sumRows) {
             $line = ' ' + ([string]$row.L).PadRight(7) + (New-Bar $row.P $sumBarW) + ' ' +
                     ('{0,3:0}%' -f [Math]::Round($row.P)) + '  ' +
-                    (Pad-Right $row.V $valW) + '  ' + $row.X
+                    (Pad-Left $row.V $valW) + '  ' + $row.X
             [void]$lines.Add($line)
         }
     } else {
         # 极窄屏：无条，保持五行
-        $cpuPair = if ($cpuMax -ne $null) { ('{0:0.0}/{1:0.0}G' -f $cpuNow, $cpuMax) } else { ('{0:0.0}G' -f $cpuNow) }
-        [void]$lines.Add((' ' + 'CPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($u)) + '  ' + $cpuPair + '  ' + $tempStr)
+        $cpuV = ('{0:0.0}G' -f $cpuNow)
+        $cpuX = ''
+        if ($cpuMax -ne $null) { $cpuX = ('{0:0.0}G' -f $cpuMax) }
+        if ($cpuX) { $cpuX += '  ' }
+        $cpuX += $tempStr
+        [void]$lines.Add((' ' + 'CPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($u)) + '  ' + $cpuV + '  ' + $cpuX)
         if ($g.Active) {
             $gpuV = if ($gclk -ne $null) { ('{0:0}M' -f $gclk) } else { '--' }
-            [void]$lines.Add((' ' + 'GPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($gu)) + '  ' + $gpuV)
+            $gpuX = if ($gmax -ne $null) { ('{0:0}M' -f $gmax) } else { '' }
+            $gpuLine = (' ' + 'GPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($gu)) + '  ' + $gpuV
+            if ($gpuX) { $gpuLine += '  ' + $gpuX }
+            [void]$lines.Add($gpuLine)
         } else {
             [void]$lines.Add((' ' + 'GPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($gu)) + '  NO NVIDIA SENSOR')
         }

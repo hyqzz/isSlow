@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.0.2 - 2026-11-28
+
+- CPU/GPU primary column now shows only the current clock.
+- The maximum clock moved to the first slot of the next column, with units
+  (`4.80 GHz`, `3105 MHz`).
+- Summary primary values are right-aligned so the maximum/extra column stays
+  close to the current value.
+
 ## v2.0.1 - 2026-11-28
 
 - Restored the per-core grid above the summary (undoing the v2.0.0 order).

@@ -32,9 +32,9 @@ If `slowtop` is not found, open a new terminal so the PATH change takes effect, 
 
 | What you see | What it means |
 |---|---|
-| `CPU 96% @ 1.10/4.80 GHz · 96°C` | Not just busy — power/thermal limited |
-| `CPU 94% @ 4.42/4.80 GHz · 68°C` | Healthy full load |
-| `GPU 99% @ 210/3105 MHz` | GPU is not reaching its clock |
+| `CPU 96% @ 1.10 GHz · max 4.80 GHz · 96°C` | Not just busy — power/thermal limited |
+| `CPU 94% @ 4.42 GHz · max 4.80 GHz · 68°C` | Healthy full load |
+| `GPU 99% @ 210 MHz · max 3105 MHz` | GPU is not reaching its clock |
 | `COMMIT 95%` | Commit charge is near the limit |
 
 ## Features
