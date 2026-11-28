@@ -234,6 +234,7 @@ isslow -Json | ConvertFrom-Json
 - GPU 使用率/专用显存来自 WDDM（Task Manager 口径）；GPU 时钟/温度/功耗来自 `nvidia-smi`（多卡时取第一块 NVIDIA GPU）。
 - CPU 温度优先 LHM（如可用），否则 ACPI 区域温度。
 - 最大睿频来自 `cpu-turbo.json`（Notebookcheck 数据，已用 Intel ARK 抽检）。
+- 任务管理器没有对应项的数据（CPU 温度、每逻辑处理器频率、GPU 时钟/功耗/显存频率）保留为扩展指标，不冒充 Task Manager 字段。
 
 ---
 

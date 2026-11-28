@@ -232,6 +232,7 @@ At narrow widths, secondary summary fields (GPU power/memory clock) are omitted 
 - GPU utilization/dedicated memory come from WDDM (Task Manager's source); GPU clocks/temps/power come from `nvidia-smi` (first NVIDIA GPU when multiple).
 - CPU temperature from LHM when available, otherwise the ACPI zone.
 - Max turbo from `cpu-turbo.json` (Notebookcheck data, spot-checked against Intel ARK).
+- Metrics Task Manager does not expose (CPU temperature, per-logical-processor clocks, GPU clocks/power/memory clock) remain extended values and are not presented as Task Manager fields.
 
 ---
 
