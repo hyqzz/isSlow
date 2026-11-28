@@ -81,6 +81,15 @@ slowtop
 
 If `slowtop` is not found, open a new terminal so PATH refreshes, or run `%USERPROFILE%\bin\slowtop\slowtop.cmd` directly.
 
+### Scoop
+
+```powershell
+scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket
+scoop install slowtop
+```
+
+Update: `scoop update slowtop`.
+
 ### Manual
 
 1. Download `slowtop-v*.zip` from [Releases](https://github.com/hyqzz/slowtop/releases).

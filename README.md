@@ -83,6 +83,15 @@ slowtop
 
 如果提示找不到 `slowtop`，请新开终端让 PATH 生效；也可以直接运行安装目录下的 `%USERPROFILE%\bin\slowtop\slowtop.cmd`。
 
+### Scoop
+
+```powershell
+scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket
+scoop install slowtop
+```
+
+更新：`scoop update slowtop`。
+
 ### 手动安装
 
 1. 从 [Releases](https://github.com/hyqzz/slowtop/releases) 下载 `slowtop-v*.zip`。
