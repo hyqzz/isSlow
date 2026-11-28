@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>isSlow — Windows terminal system monitor</title>
+<meta name="description" content="Task Manager says busy. isSlow says why. Zero-dependency Windows terminal monitor for CPU/GPU clocks, temperatures, throttling, VRAM and processes.">
+<meta property="og:title" content="isSlow — Windows terminal system monitor">
+<meta property="og:description" content="Task Manager says busy. isSlow says why. CPU/GPU clocks, temperatures, throttling, VRAM and processes in one terminal screen.">
+<meta property="og:image" content="https://hyqzz.github.io/isSlow/assets/social-preview.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="isSlow — Windows terminal system monitor">
+<meta name="twitter:description" content="Task Manager says busy. isSlow says why.">
+<meta name="twitter:image" content="https://hyqzz.github.io/isSlow/assets/social-preview.png">
+<style>
+:root{
+  --bg:#0b0f14; --panel:#111820; --panel-2:#151d27; --line:#263241;
+  --text:#e6edf3; --muted:#8b949e; --blue:#58a6ff; --blue-2:#1f6feb;
+  --green:#3fb950; --red:#ff7b72; --yellow:#d29922; --max:1120px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+code,pre{font-family:Consolas,"SFMono-Regular",Menlo,monospace}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 24px}
+header{position:sticky;top:0;z-index:20;background:rgba(11,15,20,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;justify-content:space-between;height:64px}
+.brand{font-weight:800;font-size:22px;letter-spacing:-.4px;color:#fff}
+.brand span{color:var(--blue)}
+.nav-links{display:flex;gap:22px;align-items:center;font-size:14px}
+.nav-links a{color:var(--muted)}
+.nav-links a:hover{color:var(--text)}
+.btn{display:inline-flex;align-items:center;gap:8px;border-radius:8px;padding:10px 16px;font:600 14px/1.2 inherit;border:1px solid var(--line);color:var(--text);background:var(--panel)}
+.btn.primary{background:var(--blue-2);border-color:var(--blue-2);color:#fff}
+.btn:hover{text-decoration:none;filter:brightness(1.08)}
+.hero{padding:76px 0 46px;display:grid;grid-template-columns:1fr 1.08fr;gap:48px;align-items:center}
+.kicker{color:var(--blue);font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+h1{font-size:58px;line-height:1.03;letter-spacing:-2.2px;margin:14px 0 18px;color:#fff}
+h1 span{color:var(--blue)}
+.lede{font-size:20px;color:#c9d1d9;max-width:620px}
+.sub{color:var(--muted);margin:14px 0 26px;max-width:600px}
+.actions{display:flex;gap:12px;flex-wrap:wrap}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:24px}
+.pill{font:12px/1 Consolas,monospace;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:7px 10px;color:var(--muted)}
+.shot{border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 26px 80px rgba(0,0,0,.42);background:var(--panel)}
+.shot img{display:block;width:100%;height:auto}
+.section{padding:58px 0;border-top:1px solid var(--line)}
+h2{font-size:32px;line-height:1.15;letter-spacing:-.9px;margin:0 0 8px;color:#fff}
+.section p.lead{color:var(--muted);margin:0 0 28px;max-width:760px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px}
+.card h3{margin:0 0 8px;font-size:17px}
+.card p{margin:0;color:var(--muted);font-size:14px}
+.card .ico{font:13px/1 Consolas,monospace;color:var(--blue);margin-bottom:14px}
+.compare{width:100%;border-collapse:collapse;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.compare th,.compare td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:center}
+.compare th:first-child,.compare td:first-child{text-align:left;color:var(--text)}
+.compare th{font-size:12px;letter-spacing:.04em;color:var(--muted);text-transform:uppercase}
+.compare tr:last-child td{border-bottom:0}
+.yes{color:var(--green);font-weight:700}
+.no{color:#5b6674}
+.partial{color:var(--yellow)}
+.install{display:grid;grid-template-columns:1.1fr .9fr;gap:26px;align-items:start}
+.code{position:relative;background:#0d1117;border:1px solid var(--line);border-radius:12px;padding:18px 18px 16px;overflow:auto}
+.code pre{margin:0;color:#c9d1d9;font-size:13px;line-height:1.75;white-space:pre-wrap}
+.code .label{font:11px/1 Consolas,monospace;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;margin-bottom:12px}
+.copy{position:absolute;right:10px;top:10px;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);border-radius:6px;padding:5px 8px;font:11px Consolas,monospace;cursor:pointer}
+.copy:hover{color:var(--text)}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:10px 0}
+details summary{cursor:pointer;font-weight:600;color:var(--text)}
+details p{color:var(--muted);margin:10px 0 0;font-size:14px}
+.cta{text-align:center;padding:64px 0 72px;border-top:1px solid var(--line)}
+.cta h2{font-size:40px}
+.cta p{color:var(--muted);margin:10px auto 24px;max-width:620px}
+footer{border-top:1px solid var(--line);color:var(--muted);font-size:13px;padding:24px 0 34px}
+.foot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.small{font-size:12px;color:#6e7681}
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr;padding-top:48px;gap:30px}
+  h1{font-size:46px}
+  .grid{grid-template-columns:1fr 1fr}
+  .install{grid-template-columns:1fr}
+  .nav-links a:not(.btn){display:none}
+}
+@media (max-width:620px){
+  .wrap{padding:0 16px}
+  h1{font-size:38px;letter-spacing:-1.2px}
+  .lede{font-size:17px}
+  .grid{grid-template-columns:1fr}
+  .section{padding:42px 0}
+  .compare{font-size:12px}
+  .compare th,.compare td{padding:9px 7px}
+  .cta h2{font-size:30px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top">is<span>Slow</span></a>
+    <nav class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#compare">Compare</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+      <a class="btn" href="https://github.com/hyqzz/isSlow">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+<section class="wrap hero">
+  <div>
+    <div class="kicker">Windows terminal system monitor</div>
+    <h1>Task Manager says busy.<br><span>isSlow says why.</span></h1>
+    <p class="lede">CPU/GPU clocks, temperatures, throttling, VRAM and processes in one terminal screen.</p>
+    <p class="sub">A single PowerShell script. No Python, no driver, no admin, no service. Works in Windows Terminal, conhost, over SSH and on a phone.</p>
+    <div class="actions">
+      <a class="btn primary" href="#install">Install in one line</a>
+      <a class="btn" href="https://github.com/hyqzz/isSlow">View source</a>
+    </div>
+    <div class="badges">
+      <span class="pill">Windows 10 / 11</span>
+      <span class="pill">PowerShell 5.1+</span>
+      <span class="pill">MIT</span>
+      <span class="pill">v3.2.2</span>
+    </div>
+  </div>
+  <div class="shot"><img src="assets/demo.gif" alt="isSlow demo alternating between a thermally throttled machine and a healthy full load"></div>
+</section>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <h2>See the difference in three seconds</h2>
+    <p class="lead">Utilization alone cannot tell load from throttling. isSlow puts clocks and temperatures next to usage, so the diagnosis is visible at a glance.</p>
+    <div class="grid">
+      <div class="card"><div class="ico">CPU</div><h3>Task Manager-aligned CPU</h3><p>CPU time-based utilization, Task Manager Speed, per-logical-processor clocks and hybrid P/E labels.</p></div>
+      <div class="card"><div class="ico">GPU</div><h3>GPU and VRAM</h3><p>WDDM utilization/dedicated memory, NVIDIA clocks, temperature, power, and per-process busiest engine.</p></div>
+      <div class="card"><div class="ico">THR</div><h3>Throttle diagnosis</h3><p>Max turbo, package/ACPI temperature and current clocks make thermal and power limits obvious.</p></div>
+      <div class="card"><div class="ico">TUI</div><h3>Terminal-native</h3><p>Column-major core grid, aligned summary, sortable process table and full-height rendering.</p></div>
+      <div class="card"><div class="ico">SSH</div><h3>SSH and phone friendly</h3><p>Direct Win32 console writes; no ANSI or font-width dependency. Works over SSH and mobile terminals.</p></div>
+      <div class="card"><div class="ico">JSON</div><h3>Scriptable</h3><p><code>isslow -Json</code> emits a stable snapshot for scripts, CI and AI agents. No network, no telemetry.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="compare">
+  <div class="wrap">
+    <h2>Where it fits</h2>
+    <p class="lead">isSlow is not another htop clone. It is the fastest way to answer “is this machine slow because it is busy, or because it is limited?”</p>
+    <table class="compare">
+      <tr><th>Capability</th><th>Task Manager</th><th>HWiNFO</th><th>htop-style TUI</th><th>isSlow</th></tr>
+      <tr><td>Terminal / SSH</td><td class="no">No</td><td class="no">No</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      <tr><td>No admin / no driver</td><td class="partial">Built-in</td><td class="no">Install</td><td class="partial">Varies</td><td class="yes">One script</td></tr>
+      <tr><td>Per-core clocks + thermals</td><td class="no">Limited</td><td class="yes">Deep</td><td class="partial">Varies</td><td class="yes">Yes</td></tr>
+      <tr><td>Process GPU / VRAM</td><td class="yes">Yes</td><td class="no">No</td><td class="partial">Varies</td><td class="yes">Yes</td></tr>
+      <tr><td>JSON for automation</td><td class="no">No</td><td class="no">No</td><td class="partial">Varies</td><td class="yes">Yes</td></tr>
+    </table>
+    <p class="small" style="margin-top:14px">Use HWiNFO for deep sensor coverage and htop-style tools for rich process management. isSlow is deliberately focused on diagnosis.</p>
+  </div>
+</section>
+
+<section class="section" id="install">
+  <div class="wrap">
+    <h2>Install</h2>
+    <p class="lead">Requires Windows 10/11 and PowerShell 5.1 or 7. No administrator rights.</p>
+    <div class="install">
+      <div>
+        <div class="code"><div class="label">PowerShell — one line</div><button class="copy" data-copy="irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex">Copy</button><pre>irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex</pre></div>
+        <div class="code" style="margin-top:12px"><div class="label">Scoop</div><button class="copy" data-copy="scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket&#10;scoop install isslow">Copy</button><pre>scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket
+scoop install isslow</pre></div>
+      </div>
+      <div>
+        <div class="code"><div class="label">Run</div><pre>isslow                 # live, 1000 ms
+isslow -Interval 500   # 500 ms
+isslow -Once           # one frame
+isslow -Json           # JSON snapshot</pre></div>
+        <p class="small" style="margin-top:12px">Installed to <code>%LOCALAPPDATA%\Programs\isslow</code>. The command is lowercase <code>isslow</code>; the product is isSlow.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <h2>Readable by machines too</h2>
+    <p class="lead">Use the same snapshot in CI, scripts or an AI agent. The schema is <code>isslow.snapshot.v1</code>.</p>
+    <div class="code"><div class="label">JSON excerpt</div><pre>{
+  "schema": "isslow.snapshot.v1",
+  "name": "isSlow",
+  "cpu": {
+    "usagePercent": 42.1,
+    "avgMhz": 3120,
+    "speedMhz": 4180,
+    "perCore": [{ "label": "P0", "usagePercent": 51.2, "mhz": 4100 }]
+  },
+  "gpu": { "usagePercent": 99, "memoryUsedMB": 7900 },
+  "memory": { "usedGB": 14.4, "totalGB": 31.7 }
+}</pre></div>
+  </div>
+</section>
+
+<section class="section" id="faq">
+  <div class="wrap">
+    <h2>FAQ</h2>
+    <details><summary>Does it need administrator rights?</summary><p>No. NVIDIA clocks/temps use nvidia-smi; CPU package temperature requires a signed kernel driver and is unavailable under HVCI. isSlow falls back to the ACPI zone and labels it.</p></details>
+    <details><summary>Why is CPU Speed different from the per-core average?</summary><p>Task Manager's Speed is <code>_Total % Processor Performance × base</code>; the per-core grid shows each logical processor. On hybrid CPUs the summary can be higher than the arithmetic mean.</p></details>
+    <details><summary>Does it work on AMD / Intel GPUs?</summary><p>Per-process GPU/VRAM uses WDDM and works on AMD/Intel. Summary clocks/temperature/power currently need nvidia-smi; the summary may show <code>--</code> otherwise. This is on the roadmap.</p></details>
+    <details><summary>Is it safe and private?</summary><p>Yes. It is read-only, makes no network requests, installs no service or driver, and sends no telemetry. It writes only cache/logs under <code>%LOCALAPPDATA%\isslow</code>.</p></details>
+    <details><summary>Why another monitor?</summary><p>Task Manager tells you it is busy. htop-style tools show you processes. isSlow combines clocks, temperatures and throttling so you can tell “heavy” from “limited”.</p></details>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap">
+    <h2>Stop guessing. See why.</h2>
+    <p>If isSlow saves you time, star the repository and share a hardware report. It helps other Windows users find it.</p>
+    <div class="actions" style="justify-content:center">
+      <a class="btn primary" href="https://github.com/hyqzz/isSlow">Star on GitHub</a>
+      <a class="btn" href="https://github.com/hyqzz/isSlow/discussions">Discussions</a>
+      <a class="btn" href="https://github.com/hyqzz/isSlow/blob/main/README.zh-CN.md">中文 README</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>MIT © 2026 hyqzz · <a href="https://icodestar.net">iCodeStar</a></div>
+    <div class="small">isSlow is a read-only monitor. No telemetry.</div>
+  </div>
+</footer>
+<script>
+document.querySelectorAll('.copy').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    var text=btn.getAttribute('data-copy').replace(/&#10;/g,'\n');
+    if(navigator.clipboard){navigator.clipboard.writeText(text).then(function(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy';},1200);});}
+  });
+});
+</script>
+</body>
+</html>

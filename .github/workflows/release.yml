@@ -29,7 +29,7 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP 'stage'
           $lib = Join-Path $stage 'lib'
           New-Item -ItemType Directory -Force -Path $stage, $lib | Out-Null
-          foreach ($f in 'isslow.cmd','README.md','README.en.md','FAQ.md','ROADMAP.md','SUPPORT.md','SECURITY.md','CODE_OF_CONDUCT.md','CHANGELOG.md','LICENSE','install.ps1','uninstall.ps1') {
+          foreach ($f in 'isslow.cmd','README.md','README.zh-CN.md','FAQ.md','ROADMAP.md','SUPPORT.md','SECURITY.md','CODE_OF_CONDUCT.md','CHANGELOG.md','LICENSE','install.ps1','uninstall.ps1') {
             if (Test-Path $f) { Copy-Item $f $stage -Force }
           }
           if (Test-Path 'assets') { Copy-Item 'assets' $stage -Recurse -Force }
@@ -42,10 +42,49 @@ jobs:
           "ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
           "SHAFILE=$shaFile" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      - name: Prepare release notes
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag.TrimStart('v')
+          $lines = @(Get-Content 'CHANGELOG.md')
+          $start = -1
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match "^## v$([regex]::Escape($version))\b") { $start = $i; break }
+          }
+          $body = ''
+          if ($start -ge 0) {
+            $end = $lines.Count
+            for ($i = $start + 1; $i -lt $lines.Count; $i++) {
+              if ($lines[$i] -match '^## v') { $end = $i; break }
+            }
+            if ($end -gt ($start + 1)) { $body = (($lines[($start + 1)..($end - 1)]) -join "`n").Trim() }
+          }
+          if (-not $body) { $body = "Release $tag." }
+          $zipName = Split-Path $env:ZIP -Leaf
+          $hash = (Get-FileHash $env:ZIP -Algorithm SHA256).Hash.ToLower()
+          $body += @"
+
+          ### Install
+
+          ```powershell
+          irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex
+          ```
+
+          Scoop: `scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket` then `scoop install isslow`.
+
+          ### Checksum
+
+          `${zipName}` SHA256: `$hash`
+          "@
+          $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -Path $notes -Value $body -Encoding UTF8
+          "NOTES=$notes" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - name: Create GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          gh release create $tag $env:ZIP $env:SHAFILE --title "isSlow $tag" --generate-notes
+          gh release create $tag $env:ZIP $env:SHAFILE --title "isSlow $tag" --notes-file $env:NOTES

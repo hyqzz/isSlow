@@ -1,4 +1,4 @@
- isSlow  i7-12800HX  16C/24T  RTX 4070 Laptop GPU  09:41:00  1-12/12
+ isSlow  i7-12800HX  16C/24T  RTX 4070 Laptop GPU  09:41:00
 
 P0  #########-  94%  4.42G   P8  #########-  94%  4.62G   E0  #########-  92% ~3.02G
 P1  ##########  96%  4.45G   P9  #########-  93%  4.64G   E1  #########-  94% ~3.04G
@@ -28,4 +28,4 @@ pwsh.exe                                                     4800 NORM     0.5% 
 MsMpEng.exe                                                  6508 NORM     0.3%    410M   0%      0M
 explorer.exe                                                 1412 NORM     0.2%    220M   0%     42M
 dwm.exe                                                      2412 HIGH     0.2%    480M   1%    1.1G
-SORT[N/I/P/C/G/M/V] SCROLL[Up/Dn/PgUp/PgDn/Home/End] PAUSE[Space] QUIT[q/Esc]
+SORT[N/I/P/C/G/M/V] SCROLL[Up/Dn/PgUp/PgDn/Home/End] PAUSE[Space] QUIT[q/Esc]                1-12/12

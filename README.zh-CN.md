@@ -1,6 +1,6 @@
 # 慢吗? (isSlow)
 
-[English](README.en.md) · 中文
+[English](README.md) · 中文
 
 [![CI](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hyqzz/isSlow)](https://github.com/hyqzz/isSlow/releases)
@@ -8,12 +8,13 @@
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
+[![Website](https://img.shields.io/badge/website-hyqzz.github.io%2FisSlow-58a6ff)](https://hyqzz.github.io/isSlow/)
 
 > **Task Manager tells you it's busy. isSlow tells you it's slow.**
 >
 > 任务管理器告诉你「很忙」，isSlow 告诉你「为什么慢」。
 
-![isSlow demo](assets/demo-slow.svg)
+![isSlow 演示：热/功耗限制 vs 健康满载](assets/demo.gif)
 
 一个零依赖的 Windows 终端系统监视器：把**每逻辑处理器频率、CPU/GPU 时钟、温度、显存、提交量和进程表**放在同一屏，专门回答一个问题——**这台机器/这个任务，是任务重，还是被限流了？**
 
@@ -21,21 +22,48 @@
 
 > **isSlow** 是产品名；命令是 **`isslow`**。文件名、路径、URL 和 Release 资产使用小写，保证跨平台稳定。
 
+如果它帮你省了时间，欢迎 Star，让更多 Windows 用户看到。
+
+## 目录
+
+- [30 秒判断](#30-秒判断)
+- [为什么需要它](#为什么需要它)
+- [功能](#功能)
+- [安装](#安装)
+- [使用](#使用)
+- [界面](#界面)
+- [与其它工具对比](#与其它工具对比)
+- [适用场景](#适用场景)
+- [已知限制](#已知限制)
+- [FAQ](#faq)
+- [安全与隐私](#安全与隐私)
+- [Roadmap](#roadmap)
+- [贡献](#贡献)
+- [更新日志](#更新日志)
+- [License](#license)
+
+## 3.2.2 更新
+
+- 删除宽屏 CPU 行尾部看起来像噪声的 `. : - = + * # @` 火花线。
+- 进程范围 `1-x/y` 固定右对齐在按键帮助第 1 行；按键放不下时自动换行。
+- 指标对齐任务管理器：CPU 时间使用率、Task Manager Speed、WDDM GPU/显存、最忙引擎进程 GPU%、进程工作集。
+- 完整历史见 [CHANGELOG.md](CHANGELOG.md)。
+
 ---
 
 ## 30 秒判断
 
 | 你看到 | 说明 |
 |---|---|
-| `CPU 96% @ 1.10 GHz · Max 4.80 GHz · 96°C` | 不是单纯忙，是被**功耗/温度限制**了 |
-| `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | 正常满载，任务只是重 |
-| `GPU 99% @ 210 MHz · Max 3105 MHz` | GPU 没跑到该有的时钟，检查驱动/功耗墙 |
+| `CPU 96% 1.10 GHz Max 4.80 GHz 96C` | 不是单纯忙，是被**功耗/温度限制**了 |
+| `CPU 94% 4.42 GHz Max 4.80 GHz 68C` | 正常满载，任务只是重 |
+| `GPU 99% 210 MHz Max 3105 MHz` | GPU 没跑到该有的时钟，检查驱动/功耗墙 |
 | `COMMIT 95%` | 提交量接近上限，系统开始吃页面文件 |
 | 每个逻辑处理器（例如本机 `P0..P15` / `E0..E7`）一列 | 列优先排列，方便纵向比较；P0–P15 是 8 个 P 核的 16 个逻辑线程，不同机型的数量不同 |
 
 正常满载与降频的对比：
 
-![isSlow healthy](assets/demo-healthy.svg)
+![isSlow 终端界面：CPU 高占用、高频率、温度正常，属于健康满载](assets/demo-healthy.png)
 
 ---
 
@@ -254,6 +282,10 @@ isslow -Json | ConvertFrom-Json
 
 不是替代 HWiNFO 的深度传感器；isSlow 的定位是**终端里最快看清“慢不慢”**，尤其是在 SSH/手机上。
 
+### 与终端监控器对比
+
+`pstop`、`wttop`、`htop-win`、`rstop`、`rtop` 等都是很好的 htop 风格监控器；需要丰富进程管理、树形视图、颜色或历史图时优先选它们。isSlow 刻意保持聚焦：Task Manager 口径的 CPU/GPU 使用率、时钟、温度/降频、混合 P/E、零依赖、SSH/手机和 JSON。两者可以并用。
+
 ---
 
 ## 适用场景
@@ -336,6 +368,10 @@ HVCI/驱动限制下读不到封装温度；ACPI 区域温度不是封装温度�
 
 如果这个工具帮你省了时间，欢迎 Star；问题和建议请开 Issue 或 Discussion。
 
+## 更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md)。
+
 ## License
 
-MIT © 2026 hyqzz
+MIT © 2026 hyqzz · [iCodeStar](https://icodestar.net) 项目

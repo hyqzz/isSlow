@@ -77,7 +77,7 @@ try {
     foreach ($f in 'isslow.ps1', 'cpu-turbo.json') {
         Copy-Item (Join-Path $src $f) (Join-Path $libDir $f) -Force
     }
-    foreach ($f in 'README.md', 'README.en.md', 'FAQ.md', 'ROADMAP.md', 'SUPPORT.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md', 'LICENSE') {
+    foreach ($f in 'README.md', 'README.zh-CN.md', 'FAQ.md', 'ROADMAP.md', 'SUPPORT.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md', 'LICENSE') {
         $p = Join-Path $src $f
         if (Test-Path $p) { Copy-Item $p (Join-Path $InstallDir $f) -Force }
     }

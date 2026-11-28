@@ -1,6 +1,6 @@
-# isSlow (慢吗?)
+# isSlow — Windows terminal system monitor
 
-[中文](README.md) · English
+[中文](README.zh-CN.md) · English
 
 [![CI](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/isSlow/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hyqzz/isSlow)](https://github.com/hyqzz/isSlow/releases)
@@ -8,10 +8,11 @@
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
+[![Website](https://img.shields.io/badge/website-hyqzz.github.io%2FisSlow-58a6ff)](https://hyqzz.github.io/isSlow/)
 
 > **Task Manager tells you it's busy. isSlow tells you it's slow.**
 
-![isSlow demo](assets/demo-slow.svg)
+![isSlow demo: thermally throttled CPU vs healthy full load](assets/demo.gif)
 
 A zero-dependency Windows terminal system monitor that puts **per-logical-processor clocks, CPU/GPU clocks, temperatures, VRAM, commit charge and a process table** on one screen, to answer one question: **is this machine/task heavy, or throttled?**
 
@@ -19,21 +20,48 @@ One PowerShell script. No Python, no driver, no admin, no service. Works in Wind
 
 > **isSlow** is the product name; the command is **`isslow`**. File names, paths, URLs and release assets are lowercase for portability.
 
+If isSlow saves you time, a Star helps other Windows users find it.
+
+## Contents
+
+- [Read it in 3 seconds](#read-it-in-3-seconds)
+- [Why it exists](#why-it-exists)
+- [Features](#features)
+- [Install](#install)
+- [Usage](#usage)
+- [Layout](#layout)
+- [Compared with](#compared-with)
+- [Use cases](#use-cases)
+- [Limitations](#limitations)
+- [FAQ](#faq)
+- [Security & privacy](#security--privacy)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [Changelog](#changelog)
+- [License](#license)
+
+## What's new in 3.2.2
+
+- Removed the wide-screen CPU sparkline that looked like stray `. : - = + * # @` characters after the temperature.
+- Process range (`1-x/y`) is now right-aligned on footer line 1; key help wraps when needed.
+- Task Manager-aligned metrics: CPU time usage, Task Manager Speed, WDDM GPU/VRAM, busiest-engine process GPU%, and total process working set.
+- See [CHANGELOG.md](CHANGELOG.md) for the full history.
+
 ---
 
 ## Read it in 3 seconds
 
 | What you see | What it means |
 |---|---|
-| `CPU 96% @ 1.10 GHz · Max 4.80 GHz · 96°C` | Not just busy — power/thermal limited |
-| `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | Healthy full load |
-| `GPU 99% @ 210 MHz · Max 3105 MHz` | GPU is not reaching its clock |
+| `CPU 96% 1.10 GHz Max 4.80 GHz 96C` | Not just busy — power/thermal limited |
+| `CPU 94% 4.42 GHz Max 4.80 GHz 68C` | Healthy full load |
+| `GPU 99% 210 MHz Max 3105 MHz` | GPU is not reaching its clock |
 | `COMMIT 95%` | Commit charge near the limit; paging starts |
 | Each logical processor (e.g. `P0..P15` / `E0..E7` on this 8P+8E machine) in a column | Column-major; labels and counts vary by CPU topology |
 
 Healthy vs throttled:
 
-![isSlow healthy](assets/demo-healthy.svg)
+![isSlow terminal dashboard showing a healthy full load: high utilization, high clocks, normal temperature](assets/demo-healthy.png)
 
 ---
 
@@ -252,6 +280,10 @@ The process range (for example `1-10/410`) is right-aligned on footer line 1; ke
 
 This is not a replacement for HWiNFO's deep sensor coverage. isSlow is the fastest way to see "is it slow?" in a terminal, especially over SSH/phone.
 
+### Terminal monitors
+
+`pstop`, `wttop`, `htop-win`, `rstop`, `rtop` and similar projects are excellent htop-style monitors. Choose them when you want a rich process manager, trees, colours or history. isSlow deliberately stays narrow: Task Manager-aligned CPU/GPU utilization, clocks, temperatures and throttling, hybrid P/E topology, zero dependencies, SSH/phone support and JSON. They can be used side by side.
+
 ---
 
 ## Use cases
@@ -331,6 +363,10 @@ Also check PowerShell 5.1/7, widths 20–200, and ASCII output. See [CONTRIBUTIN
 
 If this saves you time, a Star helps; questions and ideas go to Issues or Discussions.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for version history.
+
 ## License
 
-MIT © 2026 hyqzz
+MIT © 2026 hyqzz · An [iCodeStar](https://icodestar.net) project.
