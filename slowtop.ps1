@@ -65,6 +65,10 @@
     slowtop -Once
 .EXAMPLE
     slowtop -Once -Cols 60 -Ascii
+.EXAMPLE
+    slowtop -Json | ConvertFrom-Json
+.EXAMPLE
+    slowtop -Version
 #>
 [CmdletBinding()]
 param(
@@ -89,13 +93,21 @@ param(
     [switch]$ForceClear,
     [switch]$Log,
     [switch]$Profile,
+    [switch]$Json,
+    [switch]$Version,
     [switch]$Help
 )
 
 $ErrorActionPreference = 'Stop'
+$script:AppVersion = '2.1.0'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:LogFile = Join-Path $env:LOCALAPPDATA 'slowtop\slowtop.log'
+
+if ($Version) {
+    Write-Output ('slowtop ' + $script:AppVersion)
+    return
+}
 
 function Write-Diag([string]$msg) {
     if (-not $Log) { return }
@@ -127,6 +139,8 @@ Options:
   -Ascending          initial ascending order (default descending)
   -ScrollTo <n>       initial process scroll row
   -ForceClear         force clear-screen rendering mode
+  -Json               print one snapshot as JSON and exit
+  -Version            print version and exit
   -Log                write size/environment diagnostics to %LOCALAPPDATA%\slowtop\slowtop.log
   -NoLhm              skip LibreHardwareMonitor probe
   -ECoreBaseMHz <m>   E-core base clock, default 0.75 x P-core base
@@ -138,7 +152,7 @@ Keys:
   Up/Down             scroll            PgUp/PgDn  page
   Home/End            jump to start/end
 
-Layout: cores (column-major) -> CPU/GPU/VRAM/MEM/COMMIT -> processes -> footer
+Layout: title -> blank -> cores (column-major) -> CPU/GPU/VRAM/MEM/COMMIT -> processes -> footer
 Notes:
   * Per-core usage/frequency comes from PDH (same source as Task Manager).
   * Max turbo comes from cpu-turbo.json; unknown models show --.
@@ -1138,6 +1152,12 @@ function Format-GB([double]$bytes) {
     return ('{0:0.0}' -f ($bytes / 1073741824.0))
 }
 
+function Get-RoundedValue {
+    param($Value, [int]$Digits = 1)
+    if ($null -eq $Value) { return $null }
+    return [Math]::Round([double]$Value, $Digits)
+}
+
 function Format-FreqShort([double]$mhz) {
     if ($mhz -le 0) { return '--' }
     if ($mhz -ge 1000) { return ('{0:0.00} GHz' -f ($mhz / 1000.0)) }
@@ -1755,6 +1775,77 @@ function Close-Resources {
         try { $script:Lhm.Computer.Close() } catch { }
         $script:Lhm = $null
     }
+}
+
+if ($Json) {
+    $snap = Get-Snapshot
+    $g = $snap.Gpu
+    $perCore = @($snap.Cores | ForEach-Object {
+        [ordered]@{
+            label         = [string]$_.Label
+            usagePercent  = Get-RoundedValue $_.Usage 1
+            mhz           = Get-RoundedValue $_.Mhz 0
+            estimated     = [bool]$_.Est
+        }
+    })
+    $procs = @($snap.Procs |
+        Sort-Object -Property @{ Expression = { $_.Cpu }; Descending = $true }, Name |
+        ForEach-Object {
+            [ordered]@{
+                name         = Get-ProcDisplayName ([string]$_.Name)
+                pid          = [int]$_.Pid
+                priority     = Get-PriorityName $_.PrioBase
+                cpuPercent   = Get-RoundedValue $_.Cpu 1
+                memoryMB     = Get-RoundedValue ($_.Mem / 1MB) 1
+                gpuPercent   = Get-RoundedValue $_.Gpu 1
+                vramMB       = Get-RoundedValue ($_.Vram / 1MB) 1
+            }
+        })
+    $obj = [ordered]@{
+        schema    = 'slowtop.snapshot.v1'
+        version   = $script:AppVersion
+        timestamp = $snap.Time.ToString('o')
+        cpu       = [ordered]@{
+            name          = $script:CpuName
+            cores         = $script:CoreCount
+            threads       = $script:ThreadCount
+            usagePercent  = Get-RoundedValue $snap.TotalUsage 1
+            avgMhz        = Get-RoundedValue $snap.AvgMhz 0
+            maxTurboMhz   = Get-RoundedValue $snap.MaxTurbo 0
+            tempC         = Get-RoundedValue $snap.Temp 1
+            tempSource    = $script:TempSource
+            perCore       = $perCore
+        }
+        gpu       = [ordered]@{
+            name               = [string]$g.Name
+            active             = [bool]$g.Active
+            usagePercent       = Get-RoundedValue $g.Util 1
+            clockMhz           = Get-RoundedValue $g.Clk 0
+            maxClockMhz        = Get-RoundedValue $g.MaxClk 0
+            tempC              = Get-RoundedValue $g.Temp 1
+            powerW             = Get-RoundedValue $g.Power 1
+            memoryUsedMB       = Get-RoundedValue $g.MemUsed 0
+            memoryTotalMB      = Get-RoundedValue $g.MemTotal 0
+            memoryClockMhz     = Get-RoundedValue $g.MemClk 0
+            maxMemoryClockMhz  = Get-RoundedValue $g.MaxMemClk 0
+        }
+        memory    = [ordered]@{
+            usedGB       = Get-RoundedValue ($snap.MemUsed / 1GB) 1
+            totalGB      = Get-RoundedValue ($snap.MemTotal / 1GB) 1
+            percent      = if ($snap.MemTotal -gt 0) { Get-RoundedValue ($snap.MemUsed / $snap.MemTotal * 100) 1 } else { 0 }
+            ramType      = [string]$snap.RamType
+            ramSpeed     = $snap.RamSpeed
+        }
+        commit    = [ordered]@{
+            usedGB       = Get-RoundedValue ($snap.CommitUsed / 1GB) 1
+            totalGB      = Get-RoundedValue ($snap.CommitTotal / 1GB) 1
+            percent      = if ($snap.CommitTotal -gt 0) { Get-RoundedValue ($snap.CommitUsed / $snap.CommitTotal * 100) 1 } else { 0 }
+        }
+        processes = $procs
+    }
+    $obj | ConvertTo-Json -Depth 8
+    Close-Resources
+    return
 }
 
 function Write-SingleFrame {

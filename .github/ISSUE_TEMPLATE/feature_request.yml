@@ -1,0 +1,46 @@
+name: Feature request
+description: Suggest a feature or a better workflow.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the problem first, then the proposed solution.
+        Keep in mind: slowtop is read-only, zero-dependency and does not install a driver or service.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do? What is missing or awkward?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should slowtop do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: audience
+    attributes:
+      label: Primary audience
+      options:
+        - Interactive terminal
+        - SSH / phone
+        - Scripts / CI
+        - AI agent
+        - Other
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints
+      options:
+        - label: It can be done without admin rights
+        - label: It can be done without a kernel driver
+        - label: It can be done without new dependencies

@@ -1,20 +1,73 @@
 # SLOWTOP (慢吗?)
 
-> A zero-dependency Windows system monitor that answers one question: **is it slow?**
+[中文](README.md) · English
 
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
-[![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/hyqzz/slowtop)](https://github.com/hyqzz/slowtop/releases)
 [![CI](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hyqzz/slowtop)](https://github.com/hyqzz/slowtop/releases)
+[![Downloads](https://img.shields.io/github/downloads/hyqzz/slowtop/total)](https://github.com/hyqzz/slowtop/releases)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
 
-![SLOWTOP - why is it slow](assets/demo-slow.svg)
+> **Task Manager tells you it's busy. slowtop tells you it's slow.**
 
-**Utilization says busy. Clocks and temperatures say why.**
+![slowtop demo](assets/demo-slow.svg)
 
-Task Manager shows 90% CPU. SLOWTOP also shows whether that is 4.6 GHz of healthy work or 1.1 GHz at 96 °C — the difference between "heavy task" and "throttled".
+A zero-dependency Windows terminal system monitor that puts **per-core clocks, CPU/GPU clocks, temperatures, VRAM, commit charge and a process table** on one screen, to answer one question: **is this machine/task heavy, or throttled?**
+
+One PowerShell script. No Python, no driver, no admin, no service. Works in Windows Terminal, conhost, over SSH, and on a phone.
+
+---
+
+## Read it in 3 seconds
+
+| What you see | What it means |
+|---|---|
+| `CPU 96% @ 1.10 GHz · Max 4.80 GHz · 96°C` | Not just busy — power/thermal limited |
+| `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | Healthy full load |
+| `GPU 99% @ 210 MHz · Max 3105 MHz` | GPU is not reaching its clock |
+| `COMMIT 95%` | Commit charge near the limit; paging starts |
+| Per-core `P0..P7` in a column | Column-major, easy to compare vertically |
+
+Healthy vs throttled:
+
+![slowtop healthy](assets/demo-healthy.svg)
+
+---
+
+## Why it exists
+
+Task Manager only shows utilization. During a build, render, transcode or local LLM run:
+
+- **90% + 4.6 GHz + 70°C** — the task is heavy, the machine is fine.
+- **90% + 1.1 GHz + 96°C** — the machine is thermally/power limited.
+- **90% + 1.1 GHz + 60°C** — power limit, driver, power policy or scheduling.
+
+Utilization alone makes those look identical. slowtop puts clocks and temperatures next to load.
+
+---
+
+## Features
+
+- Per-core usage and current clock; P/E cores; E-core estimates marked `~`.
+- CPU current/max turbo and temperature; 253-model Intel/AMD turbo library; `-MaxTurboMHz` override.
+- GPU model in the title; GPU usage, current/max core clock, temperature, power, VRAM and memory clock (NVIDIA).
+- Per-process GPU% and VRAM from WDDM counters (same source as Task Manager).
+- Process table: CPU%, working set, priority, GPU%, VRAM; sort N/I/P/C/G/M/V, toggle direction, scroll/page/Home/End.
+- 10-cell percentage bars; compact layouts down to 20 columns.
+- CPU/GPU current clock next to load; max clock in the next column with a `Max` label.
+- Process names include `.exe`; `IDLE`, `System` and other pseudo-processes stay unchanged.
+- Alternate-screen rendering: scrolling never pushes the dashboard away; only the process table scrolls.
+- Full-height rendering over SSH.
+- JSON output: `slowtop -Json` for scripts, CI and AI agents.
+- Read-only, no network, no telemetry.
+- Direct Win32 console buffer writes; no ANSI/font-width dependency.
+
+---
 
 ## Install
+
+### One line
 
 ```powershell
 irm https://raw.githubusercontent.com/hyqzz/slowtop/main/install.ps1 | iex
@@ -26,49 +79,237 @@ Open a new terminal and run:
 slowtop
 ```
 
-If `slowtop` is not found, open a new terminal so the PATH change takes effect, or run `%USERPROFILE%\bin\slowtop\slowtop.cmd` directly (it bypasses the PowerShell execution policy for the monitor process).
+If `slowtop` is not found, open a new terminal so PATH refreshes, or run `%USERPROFILE%\bin\slowtop\slowtop.cmd` directly.
 
-## Read it in 3 seconds
+### Manual
 
-| What you see | What it means |
-|---|---|
-| `CPU 96% @ 1.10 GHz · Max 4.80 GHz · 96°C` | Not just busy — power/thermal limited |
-| `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | Healthy full load |
-| `GPU 99% @ 210 MHz · Max 3105 MHz` | GPU is not reaching its clock |
-| `COMMIT 95%` | Commit charge is near the limit |
+1. Download `slowtop-v*.zip` from [Releases](https://github.com/hyqzz/slowtop/releases).
+2. Extract anywhere.
+3. Run `slowtop.cmd`, or add the folder to PATH and run `slowtop`.
+4. Verify SHA256: `Get-FileHash slowtop-v*.zip -Algorithm SHA256`.
 
-## Features
+### Requirements
 
-- Single `.ps1`, zero dependencies, no admin, no kernel driver
-- Per-core usage/frequency (P/E cores, E-core values estimated with `~`)
-- GPU clocks, temperature, VRAM and power (NVIDIA, no admin)
-- Per-process GPU% and VRAM (WDDM counters, same source as Task Manager)
-- Process table with CPU/GPU/memory/VRAM sorting, paging and scrollback
-- Works over SSH and on phones (Termux); monochrome ASCII, full-height rendering
-- Alternate screen: scrolling never pushes the dashboard away; only the process table scrolls
-- Built-in CPU turbo library (253 Intel/AMD models)
-- Idle process shown like Task Manager
+- Windows 10 1709+ / Windows 11
+- PowerShell 5.1 or PowerShell 7
+- No admin. NVIDIA GPU clocks/temps require `nvidia-smi` (ships with the driver).
 
-## Keys
-
-| Key | Action |
-|---|---|
-| `N` `I` `P` `C` `G` `M` `V` | Sort by name / PID / priority / CPU / GPU / memory / VRAM; press again to toggle |
-| `↑` `↓` / `PgUp` `PgDn` / `Home` `End` | Scroll / page / jump |
-| `Space` | Pause / resume |
-| `q` / `Esc` | Quit |
-
-## Limitations
-
-- CPU package temperature needs a kernel driver. With HVCI enabled, SLOWTOP falls back to the ACPI zone value and labels it.
-- E-core frequency is estimated.
-- Max turbo is a static model library; unknown models show `--`.
-- Windows 10 1709+ / Windows 11, PowerShell 5.1 / 7.
-
-## Uninstall
+### Uninstall
 
 ```powershell
 irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
 ```
 
-[中文文档](README.md) · [MIT License](LICENSE)
+---
+
+## Usage
+
+```powershell
+slowtop                 # live, 1000 ms
+slowtop -Interval 500   # 500 ms
+slowtop -Once           # one plain-text frame
+slowtop -Json           # one JSON snapshot
+slowtop -Version        # version
+```
+
+### Keys
+
+| Key | Action |
+|---|---|
+| `N` `I` `P` `C` `G` `M` `V` | Sort by name / PID / priority / CPU / GPU / memory / VRAM; press again to toggle |
+| `↑` `↓` | Scroll the process table only |
+| `PgUp` `PgDn` | Page |
+| `Home` `End` | Jump to start / end |
+| `Space` | Pause / resume |
+| `q` / `Esc` | Quit |
+
+### Options
+
+| Option | Meaning |
+|---|---|
+| `-Interval <ms>` | Refresh interval, default 1000, min 100 |
+| `-Once` | Print one frame and exit |
+| `-Json` | Print one JSON snapshot and exit |
+| `-Duration <sec>` | Exit after N seconds |
+| `-Cols <n>` / `-Rows <n>` | Override width/height |
+| `-Sort name\|pid\|prio\|cpu\|gpu\|mem\|vram` | Initial sort |
+| `-Ascending` | Ascending |
+| `-MaxTurboMHz <m>` | Override CPU max turbo |
+| `-ECoreBaseMHz <m>` | E-core base override |
+| `-NoHybrid` | Treat all cores as P-cores |
+| `-NoLhm` | Skip LibreHardwareMonitor probe |
+| `-Log` | Diagnostics to `%LOCALAPPDATA%\slowtop\slowtop.log` |
+| `-Version` | Version |
+
+Full help: `slowtop -Help`.
+
+### JSON
+
+```powershell
+slowtop -Json | ConvertFrom-Json
+```
+
+Excerpt:
+
+```json
+{
+  "schema": "slowtop.snapshot.v1",
+  "version": "2.1.0",
+  "timestamp": "2026-11-28T12:38:01.4633924+08:00",
+  "cpu": {
+    "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
+    "cores": 16,
+    "threads": 24,
+    "usagePercent": 42.1,
+    "avgMhz": 3120,
+    "maxTurboMhz": 4800,
+    "tempC": 68.4,
+    "tempSource": "ACPI",
+    "perCore": [
+      { "label": "P0", "usagePercent": 51.2, "mhz": 4100, "estimated": false }
+    ]
+  },
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 4070 Laptop GPU",
+    "active": true,
+    "usagePercent": 99,
+    "clockMhz": 210,
+    "maxClockMhz": 3105,
+    "tempC": 82,
+    "powerW": 45,
+    "memoryUsedMB": 7900,
+    "memoryTotalMB": 8188
+  },
+  "memory": { "usedGB": 14.4, "totalGB": 31.7, "percent": 45.4, "ramType": "DDR5", "ramSpeed": 5400 },
+  "commit": { "usedGB": 34.5, "totalGB": 36.5, "percent": 94.5 },
+  "processes": [
+    { "name": "ffmpeg.exe", "pid": 5180, "priority": "NORM", "cpuPercent": 88.4, "memoryMB": 640, "gpuPercent": 99, "vramMB": 6963 }
+  ]
+}
+```
+
+---
+
+## Layout
+
+```
+Title  CPU model + GPU model + cores/threads + time + process range
+(blank line)
+Cores  column-major, top-to-bottom then left-to-right
+Summary CPU / GPU / VRAM / MEM / COMMIT, columns aligned
+        CPU    current clock   max clock   temperature
+        GPU    current clock   max clock   temperature   power
+        VRAM   used / total    memory clock
+        MEM    used / total    RAM type/speed
+        COMMIT used / limit
+Table  NAME PID PRIO CPU% MEM GPU% VRAM
+```
+
+### Data sources
+
+- Per-core usage/clock from PDH (same source as Task Manager), no WMI polling.
+- Clock = `% Processor Performance × base`; P/E split; E-core estimates.
+- Process CPU% is machine-wide; `MEM` is working set.
+- Per-process GPU/VRAM from WDDM counters.
+- GPU clocks/temps/power from `nvidia-smi`.
+- CPU temperature from LHM when available, otherwise the ACPI zone.
+- Max turbo from `cpu-turbo.json` (Notebookcheck data, spot-checked against Intel ARK).
+
+---
+
+## Compared with
+
+| | Task Manager | HWiNFO | nvidia-smi | slowtop |
+|---|---|---|---|---|
+| Terminal / SSH | ❌ | ❌ | ✅ (GPU only) | ✅ |
+| No install / no admin | built-in | install | driver | ✅ one script |
+| Per-core clocks | ❌ | ✅ | ❌ | ✅ |
+| CPU temperature | ❌ | ✅ (driver) | ❌ | ✅ (LHM/ACPI) |
+| GPU clocks/temp | limited | ✅ | ✅ | ✅ (NVIDIA) |
+| Process table | ✅ | ❌ | ❌ | ✅ |
+| JSON output | ❌ | ❌ | limited | ✅ |
+
+This is not a replacement for HWiNFO's deep sensor coverage. slowtop is the fastest way to see "is it slow?" in a terminal, especially over SSH/phone.
+
+---
+
+## Use cases
+
+- Builds, renders, transcodes: heavy task vs throttling.
+- Ollama / LM Studio / local LLMs: watch GPU clocks, temperatures and power.
+- Laptops, gaming laptops, Windows handhelds: thermal/power limits.
+- SSH/phone access to a Windows machine without RDP.
+- Scripts, CI and AI agents via `-Json`.
+
+---
+
+## Limitations
+
+- **Windows only** (PDH/Win32).
+- **CPU package temperature** needs a kernel driver; with HVCI it is unavailable and the ACPI zone value is shown (labelled).
+- **E-core clocks are estimated** (`~`).
+- **GPU clocks/temp/power are NVIDIA-only**; per-process GPU/VRAM still works on AMD/Intel.
+- Max turbo is a static model library; unknown models show `--`; override with `-MaxTurboMHz`.
+- Process names use `.exe`; `IDLE`, `System` and pseudo-processes keep their names.
+- Not affiliated with [pretix/slowtop](https://github.com/pretix/slowtop), the PostgreSQL slow-query tool.
+
+---
+
+## FAQ
+
+**Is it safe?**  
+Read-only. No system changes, services, drivers, network or telemetry. It writes only caches/logs under `%LOCALAPPDATA%\slowtop`.
+
+**Does it need admin?**  
+No. `nvidia-smi` does not need admin either.
+
+**Why ACPI temperature?**  
+With HVCI/driver restrictions the CPU package sensor is unavailable; the ACPI zone value is not the package temperature and is labelled.
+
+**Why no AMD/Intel GPU clocks yet?**  
+There is no universal zero-install Windows CLI; research is ongoing.
+
+**Why `.exe`?**  
+Matches Task Manager/Explorer; pseudo-processes stay unchanged.
+
+**Is this the PostgreSQL tool?**  
+No. That is `pretix/slowtop`; this is a Windows system monitor.
+
+---
+
+## Security & privacy
+
+- The monitor makes no network requests.
+- Read-only counters; no registry/service/driver changes.
+- The installer only copies to `%USERPROFILE%\bin\slowtop` and adds the user PATH.
+- Prefer the Release zip and verify SHA256; review `install.ps1` before piping it to `iex`.
+
+---
+
+## Roadmap
+
+- `-Check` / threshold exit codes for CI and thermal validation
+- AMD / Intel GPU clocks and temperatures
+- Linux / macOS
+- History, alerts, CSV export
+- More localization
+
+See [ROADMAP.md](ROADMAP.md).
+
+---
+
+## Contributing
+
+Issues and PRs welcome. Before a PR:
+
+```powershell
+.\tests\Slowtop.Tests.ps1
+```
+
+Also check PowerShell 5.1/7, widths 20–200, and ASCII output. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+If this saves you time, a Star helps; questions and ideas go to Issues or Discussions.
+
+## License
+
+MIT © 2026 hyqzz

@@ -1,0 +1,85 @@
+name: Bug report
+description: Something is broken, garbled, or shows the wrong value.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please attach the output of `slowtop -Once -Cols 100`
+        and the tail of `%LOCALAPPDATA%\slowtop\slowtop.log` (run with `-Log`).
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Output of `winver`.
+      placeholder: Windows 11 23H2 (22631.xxxx)
+    validations:
+      required: true
+  - type: input
+    id: powershell
+    attributes:
+      label: PowerShell version
+      description: Output of `$PSVersionTable.PSVersion`.
+      placeholder: 7.4.6
+    validations:
+      required: true
+  - type: dropdown
+    id: terminal
+    attributes:
+      label: Terminal
+      options:
+        - Windows Terminal
+        - conhost (powershell.exe / cmd.exe)
+        - VS Code terminal
+        - SSH client (Termux, iTerm, PuTTY, ...)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+      placeholder: i7-12800HX
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      placeholder: RTX 4070 Laptop / Intel UHD / AMD Radeon
+    validations:
+      required: true
+  - type: checkboxes
+    id: hvci
+    attributes:
+      label: Memory Integrity (HVCI)
+      options:
+        - label: Enabled (CPU package temperature will fall back to ACPI)
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run slowtop -Once -Cols 100
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Paste `slowtop -Once -Cols 100` here. Redact process names if needed.
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Tail of `%LOCALAPPDATA%\slowtop\slowtop.log` after `slowtop -Log`.
+      render: text

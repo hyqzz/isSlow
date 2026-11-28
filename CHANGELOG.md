@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.1.0 - 2026-11-28
+
+- Added `-Version`.
+- Added `-Json` (`slowtop.snapshot.v1`) for scripts, CI and AI agents.
+- Added layout/JSON/CLI tests and wired them into CI.
+- Added tag-triggered release workflow (zip + SHA256 + GitHub Release).
+- Added FAQ, roadmap, support, code of conduct, issue forms and PR template.
+- Reworked the README (Chinese and English) with comparison, use cases, limitations, FAQ and JSON schema.
+
 ## v2.0.3 - 2026-11-28
 
 - CPU/GPU current clock is left-aligned next to the usage percentage.

@@ -1,25 +1,75 @@
 # 慢吗? (slowtop)
 
-[English](README.en.md)
+[English](README.en.md) · 中文
 
-> **SLOWTOP** — a zero-dependency Windows system monitor that answers one question: **is it slow?**
-> Per-core clocks, GPU clocks, temperatures, VRAM and processes in one terminal screen — even over SSH.
-
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
-[![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/hyqzz/slowtop)](https://github.com/hyqzz/slowtop/releases)
 [![CI](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml/badge.svg)](https://github.com/hyqzz/slowtop/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hyqzz/slowtop)](https://github.com/hyqzz/slowtop/releases)
+[![Downloads](https://img.shields.io/github/downloads/hyqzz/slowtop/total)](https://github.com/hyqzz/slowtop/releases)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
 
-![SLOWTOP - why is it slow](assets/demo-slow.svg)
+> **Task Manager tells you it's busy. slowtop tells you it's slow.**
+>
+> 任务管理器告诉你「很忙」，slowtop 告诉你「为什么慢」。
 
-**利用率告诉你「忙不忙」，频率和温度告诉你「为什么慢」。**
+![slowtop demo](assets/demo-slow.svg)
 
-任务管理器只能看到 CPU 90%。slowtop 还能看到它是在 4.6 GHz 正常跑，还是被压到 1.1 GHz、96°C——后者不是任务重，而是被限制了。
+一个零依赖的 Windows 终端系统监视器：把**每核频率、CPU/GPU 时钟、温度、显存、提交量和进程表**放在同一屏，专门回答一个问题——**这台机器/这个任务，是任务重，还是被限流了？**
+
+单 PowerShell 脚本，不需要 Python、驱动、管理员，也不需要安装服务；本机终端、Windows Terminal、SSH、手机 Termux 都能用。
 
 ---
 
-## 30 秒安装
+## 30 秒判断
+
+| 你看到 | 说明 |
+|---|---|
+| `CPU 96% @ 1.10 GHz · Max 4.80 GHz · 96°C` | 不是单纯忙，是被**功耗/温度限制**了 |
+| `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | 正常满载，任务只是重 |
+| `GPU 99% @ 210 MHz · Max 3105 MHz` | GPU 没跑到该有的时钟，检查驱动/功耗墙 |
+| `COMMIT 95%` | 提交量接近上限，系统开始吃页面文件 |
+| 每核 `P0..P7` 一列，从上到下 | 列优先排列，方便纵向比较 |
+
+正常满载与降频的对比：
+
+![slowtop healthy](assets/demo-healthy.svg)
+
+---
+
+## 为什么需要它
+
+任务管理器只告诉你 CPU 90%。但在编译、渲染、转码、跑本地大模型时，真正的问题是：
+
+- **90% + 4.6 GHz + 70°C**：任务确实重，机器正常。
+- **90% + 1.1 GHz + 96°C**：任务不重，是机器被热/功耗墙压住了。
+- **90% + 1.1 GHz + 60°C**：可能是功耗墙、驱动、电源策略或调度问题。
+
+只看占用率，这三种情况长得一模一样。slowtop 把**频率和温度**放在占用率旁边，让你一眼区分。
+
+---
+
+## 功能
+
+- **每核使用率 + 当前频率**：P/E 核分开；E 核估算值用 `~` 标记。
+- **CPU 当前频率 / 最大睿频 / 温度**：最大睿频来自内置 253 个 Intel/AMD 型号库，也可 `-MaxTurboMHz` 覆盖。
+- **GPU 型号显示在顶栏**；GPU 使用率、当前/最大核心频率、温度、功耗、显存、显存频率（NVIDIA）。
+- **每进程 GPU% 与显存**：基于 WDDM 计数器，和任务管理器同源。
+- **进程表**：CPU%、工作集、优先级、GPU%、VRAM；N/I/P/C/G/M/V 排序，方向切换，Up/Down、PgUp/PgDn、Home/End 滚动。
+- **10 格进度条**：每核和汇总统一 10 格，窄屏也有紧凑布局。
+- **汇总列对齐**：CPU/GPU 当前频率贴近使用量，最大频率带 `Max` 标签放在下一列首位。
+- **进程名带 `.exe` 后缀**：`chrome.exe`、`ffmpeg.exe`；`IDLE`、`System` 等系统伪进程保持原样。
+- **备用屏幕渲染**：滚轮不会把整屏推走，只有进程表随按键滚动，退出恢复原终端。
+- **全高度填充**：进程表填满窗口，不会只显示一半。
+- **JSON 输出**：`slowtop -Json` 给脚本、CI、AI agent 使用。
+- **只读、无网络、无遥测**：不修改系统状态，不上传数据。
+- **SSH/手机友好**：直写 Win32 控制台缓冲区，不依赖 ANSI/字体宽度。
+
+---
+
+## 安装
+
+### 一行安装（推荐）
 
 ```powershell
 irm https://raw.githubusercontent.com/hyqzz/slowtop/main/install.ps1 | iex
@@ -31,43 +81,118 @@ irm https://raw.githubusercontent.com/hyqzz/slowtop/main/install.ps1 | iex
 slowtop
 ```
 
-如果提示找不到 `slowtop`，请新开一个终端让 PATH 生效；也可以直接运行安装目录下的 `slowtop.cmd`（它会绕过 PowerShell 执行策略）。
+如果提示找不到 `slowtop`，请新开终端让 PATH 生效；也可以直接运行安装目录下的 `%USERPROFILE%\bin\slowtop\slowtop.cmd`。
 
-也可以下载 Release 里的 zip 手动解压，目录加入 PATH 即可。卸载：`uninstall.ps1`。
+### 手动安装
+
+1. 从 [Releases](https://github.com/hyqzz/slowtop/releases) 下载 `slowtop-v*.zip`。
+2. 解压到任意目录。
+3. 运行 `slowtop.cmd`，或把目录加入 PATH 后运行 `slowtop`。
+4. 校验 SHA256：`Get-FileHash slowtop-v*.zip -Algorithm SHA256`。
+
+### 要求
+
+- Windows 10 1709+ / Windows 11
+- PowerShell 5.1 或 PowerShell 7
+- 不需要管理员；NVIDIA GPU 时钟/温度需要 `nvidia-smi`（驱动自带）
+
+### 卸载
+
+```powershell
+irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
+```
 
 ---
 
-## 3 秒读懂
+## 使用
 
-| 你看到的 | 说明 |
+```powershell
+slowtop                 # 实时刷新，默认 1000ms
+slowtop -Interval 500   # 500ms 刷新
+slowtop -Once           # 输出一帧，适合管道/日志
+slowtop -Json           # 输出一帧 JSON，适合脚本/CI/AI agent
+slowtop -Version        # 版本
+```
+
+### 按键
+
+| 按键 | 作用 |
 |---|---|
-| `CPU 96% @ 1.10 GHz · Max 4.80 GHz · 96°C` | 不是单纯忙，是被**功耗/温度限制**了 |
-| `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | 正常满载，任务只是重 |
-| `GPU 99% @ 210 MHz · Max 3105 MHz` | 显卡没跑到该有的时钟，检查驱动/功耗墙 |
-| `COMMIT 95%` | 提交量接近上限，系统开始吃页面文件 |
-| 每核网格 | 从上到下、从左到右竖排；百分比条统一 10 格 |
+| `N` `I` `P` `C` `G` `M` `V` | 按 名称 / PID / 优先级 / CPU / GPU / 内存 / 显存 排序；同键再按切换升降序 |
+| `↑` `↓` | 逐行滚动（只滚动进程表） |
+| `PgUp` `PgDn` | 翻页 |
+| `Home` `End` | 跳到开头 / 结尾 |
+| `空格` | 暂停 / 继续 |
+| `q` / `Esc` | 退出 |
 
-正常满载与降频的对比：
+### 参数
 
-![SLOWTOP - healthy](assets/demo-healthy.svg)
+| 参数 | 说明 |
+|---|---|
+| `-Interval <ms>` | 刷新间隔，默认 1000，最小 100 |
+| `-Once` | 输出一帧纯文本后退出 |
+| `-Json` | 输出一帧 JSON 后退出 |
+| `-Duration <sec>` | 运行 N 秒后退出 |
+| `-Cols <n>` / `-Rows <n>` | 覆盖宽高（调试/截图） |
+| `-Sort name\|pid\|prio\|cpu\|gpu\|mem\|vram` | 初始排序 |
+| `-Ascending` | 升序 |
+| `-MaxTurboMHz <m>` | 覆盖 CPU 最大睿频 |
+| `-ECoreBaseMHz <m>` | E 核基准频率覆盖 |
+| `-NoHybrid` | 全部按 P 核显示 |
+| `-NoLhm` | 跳过 LibreHardwareMonitor 探测 |
+| `-Log` | 写入诊断日志 `%LOCALAPPDATA%\slowtop\slowtop.log` |
+| `-Version` | 版本 |
+
+完整帮助：`slowtop -Help`。
+
+### JSON 示例
+
+```powershell
+slowtop -Json | ConvertFrom-Json
+```
+
+结构（节选）：
+
+```json
+{
+  "schema": "slowtop.snapshot.v1",
+  "version": "2.1.0",
+  "timestamp": "2026-11-28T12:38:01.4633924+08:00",
+  "cpu": {
+    "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
+    "cores": 16,
+    "threads": 24,
+    "usagePercent": 42.1,
+    "avgMhz": 3120,
+    "maxTurboMhz": 4800,
+    "tempC": 68.4,
+    "tempSource": "ACPI",
+    "perCore": [
+      { "label": "P0", "usagePercent": 51.2, "mhz": 4100, "estimated": false }
+    ]
+  },
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 4070 Laptop GPU",
+    "active": true,
+    "usagePercent": 99,
+    "clockMhz": 210,
+    "maxClockMhz": 3105,
+    "tempC": 82,
+    "powerW": 45,
+    "memoryUsedMB": 7900,
+    "memoryTotalMB": 8188
+  },
+  "memory": { "usedGB": 14.4, "totalGB": 31.7, "percent": 45.4, "ramType": "DDR5", "ramSpeed": 5400 },
+  "commit": { "usedGB": 34.5, "totalGB": 36.5, "percent": 94.5 },
+  "processes": [
+    { "name": "ffmpeg.exe", "pid": 5180, "priority": "NORM", "cpuPercent": 88.4, "memoryMB": 640, "gpuPercent": 99, "vramMB": 6963 }
+  ]
+}
+```
 
 ---
 
-## 它为什么不一样
-
-- **零依赖**：单个 `.ps1`，不需要安装 Python、驱动或内核组件，不要求管理员。
-- **每核频率 + 最大睿频**：P/E 核分别标注，E 核估算值用 `~` 标出。
-- **GPU 时钟/温度/显存/功耗**：NVIDIA 免管理员读取（`nvidia-smi`）。
-- **每进程 GPU% 与显存**：基于 WDDM 计数器，和任务管理器同源。
-- **终端/SSH 友好**：直写 Win32 控制台缓冲区，不依赖 ANSI/字体宽度；手机 Termux SSH 也能看。
-- **全高度渲染**：进程表填满窗口，不会只显示一半。
-- **整屏不滚走**：使用终端备用屏幕，滚轮/向上滚动不会把标题推走；只有进程表随按键滚动，退出后恢复原来的终端内容。
-- **空闲进程**：仿任务管理器显示 `IDLE`，参与排序。
-- **睿频型号库**：内置 253 个 Intel/AMD 主流型号，未收录显示 `--`。
-
----
-
-## 界面与缩写
+## 界面
 
 ```
 顶栏   CPU 型号 + GPU 型号 + 核心/线程 + 时间 + 进程范围
@@ -82,57 +207,113 @@ slowtop
 进程表 NAME PID PRIO CPU% MEM GPU% VRAM
 ```
 
-| 缩写 | 含义 |
-|---|---|
-| `CPU` / `GPU` | 处理器 / 显卡 |
-| `VRAM` | 显存 |
-| `MEM` | 物理内存（工作集） |
-| `COMMIT` | 提交量（虚拟内存压力） |
-| `PRIO` | 基础优先级：`RT` `HIGH` `ABOVE` `NORM` `BELOW` `IDLE` |
-| `IDLE` | 空闲进程（PID 0） |
-| `SORT` / `SCROLL` / `PAUSE` / `QUIT` | 排序 / 滚动 / 暂停 / 退出 |
+### 数据口径
 
-## 按键
-
-| 按键 | 作用 |
-|---|---|
-| `N` `I` `P` `C` `G` `M` `V` | 按 名称 / PID / 优先级 / CPU / GPU / 内存 / 显存 排序，同键再按切换升降序 |
-| `↑` `↓` | 逐行滚动 |
-| `PgUp` `PgDn` | 翻页 |
-| `Home` `End` | 跳到开头 / 结尾 |
-| `空格` | 暂停 / 继续 |
-| `q` / `Esc` | 退出 |
-
-命令行参数：`-Interval`（毫秒）、`-Once`（一帧）、`-Sort`、`-Ascending`、`-Cols`、`-Rows`、`-MaxTurboMHz`、`-Log` 等，见 `slowtop -Help`。
+- 每核使用率/频率来自 PDH，与任务管理器同源；无 WMI 轮询开销。
+- 每核频率 = `% Processor Performance × 基准频率`；P/E 核分开，E 核为估算。
+- 进程 CPU% 是占整机比例；`MEM` 是工作集（专用 + 共享）。
+- 每进程 GPU%/VRAM 来自 WDDM 计数器。
+- GPU 时钟/温度/功耗来自 `nvidia-smi`。
+- CPU 温度优先 LHM（如可用），否则 ACPI 区域温度。
+- 最大睿频来自 `cpu-turbo.json`（Notebookcheck 数据，已用 Intel ARK 抽检）。
 
 ---
 
-## 数据口径与限制
+## 与其它工具对比
 
-- 每核使用率/频率来自 PDH，与任务管理器同源。
-- 最大睿频来自 `cpu-turbo.json`（Notebookcheck 数据，已用 Intel ARK 抽检）；未收录显示 `--`。
-- E 核频率为估算（标 `~`）。
-- 进程 CPU% 是占整机比例；`MEM` 是工作集（专用 + 共享）。
-- NVIDIA GPU 时钟/温度/显存/功耗来自 `nvidia-smi`；无 NVIDIA 驱动时 GPU 汇总降级，但每进程 GPU/显存仍可用。
-- CPU 封装温度需要内核驱动；HVCI 开启时读取不到，只能显示 ACPI 区域温度（会明确标注来源）。
-- 支持 Windows 10 1709+ / Windows 11，PowerShell 5.1 / 7。
+| | 任务管理器 | HWiNFO | nvidia-smi | slowtop |
+|---|---|---|---|---|
+| 终端 / SSH | ❌ | ❌ | ✅（仅 GPU） | ✅ |
+| 免安装 / 免管理员 | 内置 | 需安装 | 需驱动 | ✅ 单脚本 |
+| 每核频率 | ❌ | ✅ | ❌ | ✅ |
+| CPU 温度 | ❌ | ✅（驱动） | ❌ | ✅（LHM/ACPI） |
+| GPU 时钟/温度 | 有限 | ✅ | ✅ | ✅（NVIDIA） |
+| 进程表 | ✅ | ❌ | ❌ | ✅ |
+| JSON 输出 | ❌ | ❌ | 有限 | ✅ |
 
-## 卸载
+不是替代 HWiNFO 的深度传感器；slowtop 的定位是**终端里最快看清“慢不慢”**，尤其是在 SSH/手机上。
 
-```powershell
-irm https://raw.githubusercontent.com/hyqzz/slowtop/main/uninstall.ps1 | iex
-```
+---
 
-## 路线图
+## 适用场景
 
-- AMD / Intel GPU 时钟与温度
-- Linux / macOS 适配（同一界面与诊断语义）
-- JSON 输出，方便脚本与 AI agent 调用
-- 轻量诊断提示（高占用 + 低频率 → 限流）
+- 编译、渲染、转码时判断是任务重还是降频。
+- 跑 Ollama / LM Studio / 本地大模型时观察 GPU 时钟、温度、功耗。
+- 笔记本/游戏本/Windows 掌机怀疑热墙、功耗墙。
+- 通过 SSH/手机看 Windows 机器，不想开 RDP。
+- 脚本/CI/AI agent 通过 `-Json` 读取快照。
+
+---
+
+## 已知限制
+
+- **Windows only**：当前实现依赖 PDH/Win32。
+- **CPU 封装温度**需要内核驱动；HVCI 开启时读不到，只能显示 ACPI 区域温度（会标注来源）。
+- **E 核频率是估算**（标 `~`）。
+- **GPU 时钟/温度/功耗目前只完整支持 NVIDIA**；AMD/Intel 的每进程 GPU/VRAM 仍可用，但汇总时钟/温度可能显示 `--`。
+- 最大睿频是静态型号库；未知型号显示 `--`，可用 `-MaxTurboMHz` 覆盖。
+- 进程名显示为 `.exe` 形式；`IDLE`、`System` 等系统伪进程不带后缀。
+- `slowtop` 与 [pretix/slowtop](https://github.com/pretix/slowtop)（PostgreSQL 慢查询工具）无关。
+
+---
+
+## FAQ
+
+**它安全吗？**
+只读。不修改系统状态、不装服务、不加载驱动、不联网、不收集遥测；只写 `%LOCALAPPDATA%\slowtop` 的缓存/日志。
+
+**需要管理员吗？**
+不需要。NVIDIA 时钟/温度通过 `nvidia-smi` 读取，也不需要管理员。
+
+**为什么 CPU 温度显示 ACPI？**
+HVCI/驱动限制下读不到封装温度；ACPI 区域温度不是封装温度，界面会标注。关闭内存完整性并允许 LHM 后可能读到封装温度。
+
+**为什么不支持 AMD/Intel GPU 时钟？**
+目前依赖 `nvidia-smi`；AMD/Intel 在 Windows 缺少统一免安装 CLI，正在调研。
+
+**为什么进程名带 `.exe`？**
+和任务管理器/资源管理器一致，便于识别；系统伪进程保持原名。
+
+**和 pretix/slowtop 是同一个吗？**
+不是。那是 PostgreSQL 慢查询分析工具；slowtop 是 Windows 系统监视器。
+
+**为什么用 PowerShell？**
+零依赖、系统自带、便于审计和二次修改；`.cmd` 启动器会绕过执行策略。
+
+---
+
+## 安全与隐私
+
+- 监视器本身不发起网络请求。
+- 只读系统计数器；不修改注册表、服务、驱动。
+- 安装器只把文件复制到 `%USERPROFILE%\bin\slowtop` 并添加用户 PATH。
+- 建议从 Release 下载并校验 SHA256；`irm | iex` 只用于安装脚本，运行前可先下载审阅。
+
+---
+
+## Roadmap
+
+- `-Check` / 阈值退出码，便于 CI 和散热验证
+- AMD / Intel GPU 时钟、温度
+- Linux / macOS 适配
+- 历史数据、告警、导出 CSV
+- 更多语言/本地化
+
+见 [ROADMAP.md](ROADMAP.md)。
+
+---
 
 ## 贡献
 
-欢迎 Issue / PR。请先看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎 Issue / PR。提交前请运行：
+
+```powershell
+.\tests\Slowtop.Tests.ps1
+```
+
+并确认 PowerShell 5.1 / 7、20–200 列布局、ASCII 输出正常。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+如果这个工具帮你省了时间，欢迎 Star；问题和建议请开 Issue 或 Discussion。
 
 ## License
 
