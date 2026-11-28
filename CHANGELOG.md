@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.1 - 2026-11-28
+
+UI refinements.
+
+- Per-core and summary percentage bars are fixed at 10 cells; the three
+  sections are no longer forced to the same width.
+- Summary rows share a 10-cell bar and a primary-value column sized to the
+  longest value, cutting the gap before the extra column to 2-3 cells.
+- Pairs use a compact `value/value unit` form: `3.15/4.80 GHz`,
+  `210/3105 MHz`, `14.9/31.7 GB`.
+- Section separators are ASCII underscores with an empty line after each.
+- Process table keeps its full-width layout.
+
 ## v1.0.0 - 2026-11-28
 
 Initial public release.
@@ -8,13 +21,8 @@ Initial public release.
 - CPU current/max turbo, temperature, ACPI fallback with source label.
 - GPU model in the title bar; GPU usage, clocks, temperature, VRAM and power
   (NVIDIA) in the summary.
-- Aligned summary columns for CPU / GPU / VRAM / MEM / COMMIT, with a shared
-  10-cell percentage bar and a primary-value column sized to its longest value.
-- Pairs use a compact `value/value unit` form: `3.15/4.80 GHz`,
-  `210/3105 MHz`, `14.9/31.7 GB`.
-- Section separators are ASCII underscores with an empty line after each.
-- Column-major core grid (top-to-bottom, left-to-right) with a 10-cell bar and
-  wider gaps between cores.
+- Summary rows for CPU / GPU / VRAM / MEM / COMMIT.
+- Column-major core grid (top-to-bottom, left-to-right).
 - Per-process CPU, memory, priority, GPU% and VRAM; the process table fills the
   terminal width.
 - Sort keys N/I/P/C/G/M/V with direction toggle; scroll, paging, Home/End.
