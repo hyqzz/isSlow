@@ -11,7 +11,7 @@ function Assert-True {
 Assert-True (Test-Path $script) "isslow.ps1 not found at $script"
 
 $version = (& $script -Version) -join "`n"
-Assert-True ($version -match '^isSlow 3\.2\.0$') "unexpected version output: $version"
+Assert-True ($version -match '^isSlow 3\.2\.1$') "unexpected version output: $version"
 
 foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     $lines = @(& $script -Once -Cols $w -Rows 30)
@@ -34,6 +34,9 @@ foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     Assert-True ($sepIndex -lt ($lines.Count - 1)) "width ${w}: footer missing after separator"
     Assert-True ($lines[$sepIndex].Length -eq $w) "width ${w}: bottom separator does not span the screen"
     Assert-True (-not [string]::IsNullOrWhiteSpace($lines[$sepIndex + 1])) "width ${w}: separator added a blank line"
+    Assert-True ($lines[0] -notmatch '\d+-\d+/\d+') "width ${w}: process range must not be in the title"
+    Assert-True ($lines[$sepIndex + 1] -match '(\d+)-(\d+)/(\d+)\s*$') "width ${w}: process range is not right-aligned on footer line 1"
+    Assert-True ($lines[$sepIndex + 1].Length -eq $w) "width ${w}: footer line 1 does not reach the right edge"
 }
 
 $frame80 = @(& $script -Once -Cols 80 -Rows 30)
@@ -49,28 +52,44 @@ Assert-True ($header80.IndexOf('CPU%') -lt $header80.IndexOf('MEM')) '80x30: CPU
 Assert-True ($header80.IndexOf('MEM') -lt $header80.IndexOf('GPU%')) '80x30: MEM must be before GPU%'
 Assert-True ($header80.IndexOf('GPU%') -lt $header80.IndexOf('VRAM')) '80x30: GPU% must be before VRAM'
 Assert-True ([string]::IsNullOrWhiteSpace($frame80[$headerIndex - 1])) '80x30: blank line above process header missing'
-Assert-True ($frame80[-2] -match '^\s*_+$') '80x30: process/footer separator missing'
-Assert-True ($frame80[-1] -match 'SORT\[') '80x30: footer is not directly below the separator'
+$sep80 = -1
+for ($i = $frame80.Count - 1; $i -ge 0; $i--) {
+    if ($frame80[$i] -match '^\s*_+$') { $sep80 = $i; break }
+}
+Assert-True ($sep80 -gt 0) '80x30: process/footer separator missing'
+Assert-True ($frame80[$sep80 + 1] -match 'SORT\[') '80x30: footer is not directly below the separator'
+Assert-True ($frame80[$sep80 + 1] -match '(\d+)-(\d+)/(\d+)\s*$') '80x30: range is not right-aligned on footer line 1'
+Assert-True ($frame80[0] -notmatch '\d+-\d+/\d+') '80x30: range must not be in the title'
 
 $frame0 = @(& $script -Once -Cols 200 -Rows 30 -ScrollTo 0)
-$range0 = [regex]::Match($frame0[0], '(\d+)-(\d+)/(\d+)')
-Assert-True $range0.Success "200x30: page range missing: $($frame0[0])"
+$sep0 = -1
+for ($i = $frame0.Count - 1; $i -ge 0; $i--) {
+    if ($frame0[$i] -match '^\s*_+$') { $sep0 = $i; break }
+}
+Assert-True ($sep0 -lt ($frame0.Count - 1)) '200x30: footer missing'
+$range0 = [regex]::Match($frame0[$sep0 + 1], '(\d+)-(\d+)/(\d+)')
+Assert-True $range0.Success "200x30: page range missing: $($frame0[$sep0 + 1])"
 $pageRows = [int]$range0.Groups[2].Value - [int]$range0.Groups[1].Value + 1
 Assert-True ($pageRows -ge 2) "200x30: page has only $pageRows rows"
 
 $frameNext = @(& $script -Once -Cols 200 -Rows 30 -ScrollTo $pageRows)
-$rangeNext = [regex]::Match($frameNext[0], '(\d+)-(\d+)/(\d+)')
-Assert-True $rangeNext.Success "200x30: next page range missing: $($frameNext[0])"
+$sepNext = -1
+for ($i = $frameNext.Count - 1; $i -ge 0; $i--) {
+    if ($frameNext[$i] -match '^\s*_+$') { $sepNext = $i; break }
+}
+Assert-True ($sepNext -lt ($frameNext.Count - 1)) '200x30: next footer missing'
+$rangeNext = [regex]::Match($frameNext[$sepNext + 1], '(\d+)-(\d+)/(\d+)')
+Assert-True $rangeNext.Success "200x30: next page range missing: $($frameNext[$sepNext + 1])"
 Assert-True ([int]$rangeNext.Groups[1].Value -eq ($pageRows + 1)) "200x30: next page does not start after the first"
 Assert-True ((([int]$rangeNext.Groups[2].Value - [int]$rangeNext.Groups[1].Value) + 1) -eq $pageRows) "200x30: next page size changed"
 
 foreach ($h in 10, 12, 16) {
     $short = @(& $script -Once -Cols 80 -Rows $h)
     Assert-True ($short.Count -eq $h) "80x${h}: frame height is $($short.Count)"
-    Assert-True ($short[-1] -match 'SORT\[') "80x${h}: footer was clipped away"
+    Assert-True (($short -join "`n") -match 'SORT\[') "80x${h}: footer was clipped away"
 }
 
-$frame20 = @(& $script -Once -Cols 20 -Rows 20)
+$frame20 = @(& $script -Once -Cols 20 -Rows 30)
 $header20 = $frame20 | Where-Object { $_ -match '^NAME' } | Select-Object -First 1
 Assert-True ($header20 -match 'PID' -and $header20 -match 'CPU%') '20 cols: core process columns missing'
 Assert-True ($header20 -notmatch 'VRAM') '20 cols: VRAM should be hidden'
@@ -113,7 +132,7 @@ $jsonText = (& $script -Json) -join "`n"
 $json = $jsonText | ConvertFrom-Json
 Assert-True ($json.schema -eq 'isslow.snapshot.v1') "unexpected JSON schema"
 Assert-True ($json.name -eq 'isSlow') "unexpected JSON name"
-Assert-True ($json.version -eq '3.2.0') "unexpected JSON version"
+Assert-True ($json.version -eq '3.2.1') "unexpected JSON version"
 Assert-True ($json.cpu.speedMhz -gt 0) "JSON has no Task Manager-style CPU speed"
 Assert-True ($json.cpu.cores -gt 0) "JSON has no cores"
 Assert-True ($json.processes.Count -gt 0) "JSON has no processes"

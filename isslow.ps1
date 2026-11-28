@@ -99,7 +99,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '3.2.0'
+$script:AppVersion = '3.2.1'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:LogFile = Join-Path $env:LOCALAPPDATA 'isslow\isslow.log'
@@ -163,6 +163,8 @@ Notes:
     Speed); per-core frequencies are separate. P labels are logical threads;
     counts vary by CPU topology (this machine: 8P+8E, P0-P15 and E0-E7).
     E-core estimates use ~.
+  * The process range (for example 1-10/410) is right-aligned on footer
+    line 1; key help wraps to the next lines when needed.
   * Max turbo comes from cpu-turbo.json; unknown models show --.
   * The first frame/one-shot primes PDH for 1 s; live sampling reuses at least a
     250 ms window even with a smaller -Interval.
@@ -1461,7 +1463,15 @@ function Format-MemShort([double]$bytes) {
     return ('{0:0}M' -f [Math]::Round($bytes / 1048576.0))
 }
 
-function Get-FooterLines([int]$width) {
+function Get-ProcRangeReserve([int]$ProcCount, [int]$Scroll) {
+    if ($ProcCount -le 0) { return 0 }
+    $start = [Math]::Min($ProcCount, [Math]::Max(1, $Scroll + 1))
+    $sample = ('{0}-{1}/{2}' -f $start, $ProcCount, $ProcCount)
+    # Two spaces keep the keys from touching the right-aligned range.
+    return $sample.Length + 2
+}
+
+function Get-FooterLines([int]$width, [int]$reserveFirst = 0) {
     if ($width -lt 22) {
         $segs = @('SORT[N/I/P]', '[C/G/M/V]', 'SCROLL[Up/Dn]', '[PgUp/PgDn]', '[Home/End]', 'PAUSE[Space]', 'QUIT[q/Esc]')
     } elseif ($width -lt 32) {
@@ -1476,12 +1486,26 @@ function Get-FooterLines([int]$width) {
     }
     $out = New-Object System.Collections.Generic.List[string]
     $cur = ''
+    $lineNo = 0
     foreach ($s in $segs) {
-        if ($cur -eq '') { $cur = $s }
-        elseif ((Get-DisplayWidth ($cur + ' ' + $s)) -le $width) { $cur += ' ' + $s }
-        else { [void]$out.Add($cur); $cur = $s }
+        $limit = if ($lineNo -eq 0) { [Math]::Max(1, $width - $reserveFirst) } else { $width }
+        if ($cur -eq '') {
+            if ((Get-DisplayWidth $s) -le $limit) {
+                $cur = $s
+            } else {
+                if ($lineNo -eq 0) { [void]$out.Add(''); $lineNo++ }
+                $cur = $s
+            }
+        } elseif ((Get-DisplayWidth ($cur + ' ' + $s)) -le $limit) {
+            $cur += ' ' + $s
+        } else {
+            [void]$out.Add($cur)
+            $lineNo++
+            $cur = $s
+        }
     }
     if ($cur -ne '') { [void]$out.Add($cur) }
+    elseif ($out.Count -eq 0) { [void]$out.Add('') }
     return $out
 }
 
@@ -1526,7 +1550,7 @@ function New-CoreCell {
 }
 
 function Select-Tier {
-    param($Size, [int]$CoreN, [bool]$GpuActive)
+    param($Size, [int]$CoreN, [bool]$GpuActive, [int]$ProcCount = 0, [int]$Scroll = 0)
     $w = $Size.W
     $h = $Size.H
     $tiers = @(
@@ -1538,7 +1562,8 @@ function Select-Tier {
 
     # 标题1 + 标题后空行1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(按宽度折行)
     # target 5 是进程区预算；表底分隔线再占 1 行，因此可见进程比原来少 1 行。
-    $fixed = 1 + 1 + 4 + 5 + 1 + (Get-FooterLines $w).Count
+    $rangeReserve = Get-ProcRangeReserve $ProcCount $Scroll
+    $fixed = 1 + 1 + 4 + 5 + 1 + @(Get-FooterLines $w $rangeReserve).Count
     $target = 5
     foreach ($t in $tiers) {
         if ($t.CellW -gt $w) { continue }
@@ -1586,7 +1611,9 @@ function Build-Frame {
     # ---- 每核网格（最上面）：从上到下、从左到右（列优先）----
     # 高度预算：标题1 + 标题后空行1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(动态)
     # minProc 3 是进程行预算；表底分隔线另占 1 行，整帧高度不变。
-    $footerLines = Get-FooterLines $w
+    $procTotal = if ($Snap.Procs) { [int]$Snap.Procs.Count } else { 0 }
+    $rangeReserve = Get-ProcRangeReserve $procTotal $script:Scroll
+    $footerLines = @(Get-FooterLines $w $rangeReserve)
     $fixed = 1 + 1 + 4 + 5 + 1 + $footerLines.Count
     $minProc = 3
     $avail = $h - $fixed
@@ -1940,12 +1967,9 @@ function Build-Frame {
         $lines[$tableStart] = ' NO DATA'
     }
 
-    # 显示范围/提示放到标题行右侧，给页脚腾出完整按键空间
+    # 进程范围固定放在按键帮助第 1 行最右侧；标题只保留 MAX TURBO 提示。
     $titleLine = $lines[0]
     $suffixes = @()
-    if ($sorted.Count -gt 0 -and $shownCount -gt 0) {
-        $suffixes += ('{0}-{1}/{2}' -f ($script:Scroll + 1), ($script:Scroll + $shownCount), $sorted.Count)
-    }
     if ($Snap.MaxTurbo -eq $null) { $suffixes += 'MAX TURBO N/A (-MaxTurboMHz)' }
     foreach ($sfx in $suffixes) {
         if ((Get-DisplayWidth $titleLine) + 2 + (Get-DisplayWidth $sfx) -le $w) {
@@ -1953,6 +1977,17 @@ function Build-Frame {
         }
     }
     $lines[0] = $titleLine
+
+    $rangeText = ''
+    if ($sorted.Count -gt 0 -and $shownCount -gt 0) {
+        $rangeText = '{0}-{1}/{2}' -f ($script:Scroll + 1), ($script:Scroll + $shownCount), $sorted.Count
+    }
+    if ($rangeText -and $footerLines.Count -gt 0) {
+        $leftW = [Math]::Max(0, $w - $rangeText.Length - 2)
+        $help = [string]$footerLines[0]
+        if ((Get-DisplayWidth $help) -gt $leftW) { $help = Trunc-Display $help $leftW }
+        $footerLines[0] = (Pad-Right $help $leftW) + '  ' + $rangeText
+    }
 
     # 页脚：功能名 + 中括号按键；按宽度自动折行，保证按键完整
     # 分隔线与页脚之间不留空行，保持整帧高度不变。
@@ -2083,7 +2118,8 @@ if ($Json) {
 function Write-SingleFrame {
     param($Snap, [int]$W, [int]$H)
     $size = @{ W = $W; H = $H }
-    $tier = Select-Tier $size $Snap.Cores.Count $Snap.Gpu.Active
+    $procCount = if ($Snap.Procs) { [int]$Snap.Procs.Count } else { 0 }
+    $tier = Select-Tier $size $Snap.Cores.Count $Snap.Gpu.Active $procCount $script:Scroll
     $script:PadLines = $false
     $script:SingleFrameMode = $true
     try { $frame = Build-Frame $Snap $size $tier } finally { $script:SingleFrameMode = $false }
@@ -2215,7 +2251,8 @@ try {
         if (-not $paused -or $last -eq $null) { $last = Get-Snapshot }
 
         $__sw = [Diagnostics.Stopwatch]::StartNew()
-        $tier = Select-Tier $size $last.Cores.Count $last.Gpu.Active
+        $procCount = if ($last.Procs) { [int]$last.Procs.Count } else { 0 }
+        $tier = Select-Tier $size $last.Cores.Count $last.Gpu.Active $procCount $script:Scroll
         $frame = Build-Frame $last $size $tier
         $script:Prof.build += $__sw.Elapsed.TotalMilliseconds
 

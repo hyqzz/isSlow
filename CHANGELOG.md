@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.2.1 - 2026-11-28
+
+- Moved the process range (for example `1-10/410`) from the title to the
+  right edge of footer line 1. Key help now wraps when it cannot fit next to
+  the range.
+
 ## v3.2.0 - 2026-11-28
 
 - Aligned all displayed metrics with Task Manager semantics:

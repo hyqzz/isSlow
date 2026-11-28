@@ -170,7 +170,7 @@ isslow -Json | ConvertFrom-Json
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -223,6 +223,8 @@ isslow -Json | ConvertFrom-Json
 ```
 
 窄屏下汇总也会省略放不下的次要字段（如 GPU 功耗/显存频率）；表格列按宽度逐级降级，不会把数值从中间截断。
+
+进程范围（如 `1-10/410`）固定在按键帮助第 1 行最右端；按键信息放不下时自动换到后续行。
 
 ### 数据口径
 

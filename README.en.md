@@ -168,7 +168,7 @@ Excerpt:
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -221,6 +221,8 @@ Table  NAME PID PRIO CPU% MEM GPU% VRAM (narrow terminals drop columns by priori
 ```
 
 At narrow widths, secondary summary fields (GPU power/memory clock) are omitted rather than cut mid-value.
+
+The process range (for example `1-10/410`) is right-aligned on footer line 1; key help wraps to following lines when needed.
 
 ### Data sources
 
