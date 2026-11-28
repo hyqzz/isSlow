@@ -23,7 +23,9 @@ foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     $joined = $lines -join "`n"
     Assert-True ($joined -match 'SORT\[') "width ${w}: footer missing"
     Assert-True ($joined -match 'NAME\s+PID') "width ${w}: process header missing"
-    Assert-True (($lines | Where-Object { $_ -match '^\s*_+$' }).Count -ge 2) "width ${w}: separators missing"
+    $separators = @($lines | Where-Object { $_ -match '^\s*_+$' })
+    Assert-True ($separators.Count -ge 2) "width ${w}: separators missing"
+    Assert-True (($separators | Where-Object { $_.Length -ne $w }).Count -eq 0) "width ${w}: a separator does not span the screen"
     $sepIndex = -1
     for ($i = $lines.Count - 1; $i -ge 0; $i--) {
         if ($lines[$i] -match '^\s*_+$') { $sepIndex = $i; break }

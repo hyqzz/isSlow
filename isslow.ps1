@@ -1484,7 +1484,7 @@ function Build-Frame {
         $coreRows = $kept
     }
     foreach ($r in $coreRows) { [void]$lines.Add($r) }
-    [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
+    [void]$lines.Add($script:SepChar * $w)
     [void]$lines.Add('')
 
     # ---- 汇总（每核之后）：CPU / GPU / 显存 / 内存 / 提交 ----
@@ -1627,7 +1627,7 @@ function Build-Frame {
         [void]$lines.Add((' ' + 'MEM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($memPct)) + '  ' + (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + 'G')
         [void]$lines.Add((' ' + 'COMMIT'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($cPct)) + '  ' + (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + 'G')
     }
-    [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
+    [void]$lines.Add($script:SepChar * $w)
     [void]$lines.Add('')
 
     # ---- 进程表（最下面）----
