@@ -1740,7 +1740,7 @@ function Build-Frame {
     # 页脚：功能名 + 中括号按键；按宽度自动折行，保证按键完整
     # 分隔线与页脚之间不留空行，保持整帧高度不变。
     if ($procSep -gt 0) {
-        [void]$lines.Add(' ' + ($script:SepChar * [Math]::Max(10, $w - 2)))
+        [void]$lines.Add($script:SepChar * $w)
     }
     foreach ($fl in $footerLines) { [void]$lines.Add($fl) }
 

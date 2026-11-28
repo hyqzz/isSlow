@@ -23,13 +23,14 @@ foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     $joined = $lines -join "`n"
     Assert-True ($joined -match 'SORT\[') "width ${w}: footer missing"
     Assert-True ($joined -match 'NAME\s+PID') "width ${w}: process header missing"
-    Assert-True (($lines | Where-Object { $_ -match '^\s+_+$' }).Count -ge 2) "width ${w}: separators missing"
+    Assert-True (($lines | Where-Object { $_ -match '^\s*_+$' }).Count -ge 2) "width ${w}: separators missing"
     $sepIndex = -1
     for ($i = $lines.Count - 1; $i -ge 0; $i--) {
-        if ($lines[$i] -match '^\s+_+$') { $sepIndex = $i; break }
+        if ($lines[$i] -match '^\s*_+$') { $sepIndex = $i; break }
     }
     Assert-True ($sepIndex -ge 0) "width ${w}: process/footer separator missing"
     Assert-True ($sepIndex -lt ($lines.Count - 1)) "width ${w}: footer missing after separator"
+    Assert-True ($lines[$sepIndex].Length -eq $w) "width ${w}: bottom separator does not span the screen"
     Assert-True (-not [string]::IsNullOrWhiteSpace($lines[$sepIndex + 1])) "width ${w}: separator added a blank line"
 }
 
@@ -41,7 +42,7 @@ for ($i = 0; $i -lt $frame80.Count; $i++) {
 }
 Assert-True ($headerIndex -gt 0) '80x30: process header missing'
 Assert-True ([string]::IsNullOrWhiteSpace($frame80[$headerIndex - 1])) '80x30: blank line above process header missing'
-Assert-True ($frame80[-2] -match '^\s+_+$') '80x30: process/footer separator missing'
+Assert-True ($frame80[-2] -match '^\s*_+$') '80x30: process/footer separator missing'
 Assert-True ($frame80[-1] -match 'SORT\[') '80x30: footer is not directly below the separator'
 
 $frame0 = @(& $script -Once -Cols 200 -Rows 30 -ScrollTo 0)
