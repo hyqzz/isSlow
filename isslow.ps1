@@ -4,7 +4,7 @@
     isSlow - a read-only Windows system monitor for answering "is it slow?"
 
 .DESCRIPTION
-    Per-core usage/frequency at the top, then CPU/GPU/VRAM/MEM/COMMIT,
+    Per-logical-processor usage/frequency at the top, then CPU/GPU/VRAM/MEM/COMMIT,
     then a process table sortable by name/PID/priority/CPU/GPU/memory/VRAM.
     Refreshes every 1000 ms by default; monochrome ASCII for maximum
     terminal compatibility.
@@ -99,7 +99,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '3.1.0'
+$script:AppVersion = '3.1.1'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:LogFile = Join-Path $env:LOCALAPPDATA 'isslow\isslow.log'
@@ -145,6 +145,9 @@ Options:
   -NoLhm              skip LibreHardwareMonitor probe
   -ECoreBaseMHz <m>   E-core base clock, default 0.75 x P-core base
   -NoHybrid           treat all cores as P-cores
+  -NoVt               disable the alternate screen (VT 1049)
+  -ForceInteractive   attempt live mode when output is redirected
+  -Profile            write %TEMP%\isslow-profile.json on live exit
 
 Keys:
   q / Esc             quit              Space      pause/resume
@@ -154,11 +157,16 @@ Keys:
 
 Layout: title -> blank -> cores (column-major) -> CPU/GPU/VRAM/MEM/COMMIT -> processes -> separator -> footer
 Notes:
-  * Per-core usage/frequency comes from PDH (same source as Task Manager).
+  * CPU% is PDH Processor Time (busy time). Task Manager's overall CPU uses
+    Processor Utility, which can read higher under turbo; process CPU% is also
+    Time-based. P labels are logical threads; counts vary by CPU topology
+    (this machine: 8P+8E, P0-P15 and E0-E7). E-core estimates use ~.
   * Max turbo comes from cpu-turbo.json; unknown models show --.
-  * E-core frequency is estimated (marked with ~).
-  * Process CPU% is relative to the whole machine; MEM is the working set.
-  * CPU temperature is the ACPI zone value (not the CPU package) when no driver is available.
+  * The first frame/one-shot primes PDH for 1 s; live sampling reuses at least a
+    250 ms window even with a smaller -Interval.
+  * CPU temperature from the ACPI zone is marked ACPI.
+  * Narrow terminals drop MEM/PRIO/GPU/VRAM table columns; NAME/PID/CPU% stay.
+  * NVIDIA summary uses the first GPU; process GPU/VRAM use WDDM counters.
 
 "@)
     return
@@ -501,7 +509,7 @@ $script:NoColorEffective = $NoColor -or ($env:NO_COLOR -ne $null -and $env:NO_CO
 try { $script:IsRedirected = [Console]::IsOutputRedirected } catch { $script:IsRedirected = $true }
 $script:RealOutRedirected = $script:IsRedirected
 try { $script:IsInputRedirected = [Console]::IsInputRedirected } catch { $script:IsInputRedirected = $true }
-if ($ForceInteractive) { $script:IsRedirected = $false; $script:IsInputRedirected = $true }
+if ($ForceInteractive) { $script:IsRedirected = $false; $script:RealOutRedirected = $false; $script:IsInputRedirected = $false }
 # 为保证任何终端都能正确显示：固定单色 + ASCII 字符画。
 # 颜色/块字符/度数符号在不同终端、字体、代码页下的宽度与解析并不一致，
 # 是出现“数值丢失、列错位”的根源，这里完全不用。
@@ -532,6 +540,7 @@ if ($script:CanRedraw) {
         }
     }
 }
+if ($NoVt) { $script:VtCapable = $false }
 $script:AltScreenActive = $false
 
 function Esc([string]$code) { if ($script:UseAnsi) { return ([string]$script:E + '[' + $code) } else { return '' } }
@@ -562,7 +571,7 @@ function New-Bar {
     param([double]$Pct, [int]$Width)
     if ($Width -le 0) { return '' }
     $p = [Math]::Max(0.0, [Math]::Min(100.0, $Pct))
-    $fill = [int][Math]::Round($p * $Width / 100.0)
+    $fill = [int][Math]::Floor(($p * $Width / 100.0) + 0.5)
     if ($fill -gt $Width) { $fill = $Width }
     if ($fill -lt 0) { $fill = 0 }
     return ($script:BarFill * $fill) + ($script:BarEmpty * ($Width - $fill))
@@ -677,10 +686,14 @@ function Get-AcpiTemp {
 
 function Update-Temperature {
     $v = $null
-    if ($script:Lhm) { $v = Get-LhmTemp $script:Lhm }
+    if ($script:Lhm) {
+        $v = Get-LhmTemp $script:Lhm
+        if ($v -ne $null) { $script:TempSource = 'LHM' }
+    }
     if ($v -eq $null) {
         $v = Get-AcpiTemp
-        if ($v -ne $null -and $script:TempSource -ne 'ACPI') { $script:TempSource = 'ACPI' }
+        if ($v -ne $null) { $script:TempSource = 'ACPI' }
+        else { $script:TempSource = 'N/A' }
     }
     $script:Temp = $v
 }
@@ -688,13 +701,45 @@ function Update-Temperature {
 # ======================================================================
 #  4. GPU（nvidia-smi）
 # ======================================================================
+function Get-NvSmiLine {
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $script:NvSmi
+        $psi.Arguments = '--query-gpu=name,utilization.gpu,temperature.gpu,clocks.current.graphics,clocks.current.memory,memory.used,memory.total,power.draw,clocks.max.graphics,clocks.max.memory --format=csv,noheader,nounits'
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        if (-not $p.WaitForExit(2000)) {
+            try { $p.Kill(); $p.WaitForExit(500) } catch { }
+            try { $p.Dispose() } catch { }
+            return $null
+        }
+        $out = $p.StandardOutput.ReadToEnd()
+        try { [void]$p.StandardError.ReadToEnd() } catch { }
+        $p.Dispose()
+        return @($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+    } catch {
+        return $null
+    }
+}
+
+function Reset-Gpu {
+    $script:Gpu.Active = $false
+    $script:Gpu.Name = ''
+    foreach ($k in 'Util', 'Temp', 'Clk', 'MemClk', 'MemUsed', 'MemTotal', 'Power', 'MaxClk', 'MaxMemClk') {
+        $script:Gpu[$k] = $null
+    }
+}
+
 function Update-Gpu {
     if (-not $script:NvSmi) { return }
     try {
-        $line = & $script:NvSmi --query-gpu=name,utilization.gpu,temperature.gpu,clocks.current.graphics,clocks.current.memory,memory.used,memory.total,power.draw,clocks.max.graphics,clocks.max.memory --format=csv,noheader,nounits 2>$null | Select-Object -First 1
-        if (-not $line) { return }
+        $line = Get-NvSmiLine
+        if (-not $line) { Reset-Gpu; return }
         $f = $line -split ','
-        if ($f.Count -lt 10) { return }
+        if ($f.Count -lt 10) { Reset-Gpu; return }
         $g = $script:Gpu
         $g.Name = $f[0].Trim()
         $g.Util = ConvertTo-Num $f[1]
@@ -708,7 +753,7 @@ function Update-Gpu {
         $g.MaxMemClk = ConvertTo-Num $f[9]
         $g.Active = $true
     } catch {
-        $script:Gpu.Active = $false
+        Reset-Gpu
     }
 }
 
@@ -722,11 +767,14 @@ function ConvertTo-Num([string]$s) {
 #  5. 初始化
 # ======================================================================
 try {
-    $ci = Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop | Select-Object -First 1
+    $cis = @(Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop)
+    $ci = $cis[0]
     $script:NominalP = [double]$ci.MaxClockSpeed
     $script:CpuName = [string]$ci.Name
-    $script:CoreCount = [int]$ci.NumberOfCores
-    $script:ThreadCount = [int]$ci.NumberOfLogicalProcessors
+    $script:CoreCount = [int](($cis | Measure-Object -Property NumberOfCores -Sum).Sum)
+    $script:ThreadCount = [int](($cis | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum)
+    if ($script:ThreadCount -le 0) { $script:ThreadCount = [Environment]::ProcessorCount }
+    if ($script:CoreCount -le 0) { $script:CoreCount = $script:ThreadCount }
 } catch {
     $script:NominalP = 2000.0
     $script:CpuName = 'Unknown CPU'
@@ -792,6 +840,8 @@ $script:EffMap = [SysMonTopo]::Efficiency()
 $script:Query = [SysMonPdh]::Open()
 $script:CtrTime = [SysMonPdh]::Add($script:Query, '\Processor Information(*)\% Processor Time')
 $script:CtrPerf = [SysMonPdh]::Add($script:Query, '\Processor Information(*)\% Processor Performance')
+$script:CtrFreq = $null
+try { $script:CtrFreq = [SysMonPdh]::Add($script:Query, '\Processor Information(*)\Processor Frequency') } catch { }
 
 # 进程与每进程 GPU/显存计数器（缺失时不影响其余功能）
 $script:CtrProcCpu = $null; $script:CtrProcWs = $null; $script:CtrProcPrio = $null
@@ -804,8 +854,9 @@ try { $script:CtrGpuMem   = [SysMonPdh]::Add($script:Query, '\GPU Process Memory
 
 # PDH 的瞬时值需要足够的采样间隔，间隔过小会返回失真的 100%。
 $script:LastCollect = [datetime]::MinValue
+$script:Primed = $false
 function Invoke-Collect {
-    $minGap = [Math]::Min(250, [Math]::Max(100, $Interval))
+    $minGap = [Math]::Max(250, [Math]::Min(1000, $Interval))
     if ($script:LastCollect -ne [datetime]::MinValue) {
         $since = ((Get-Date) - $script:LastCollect).TotalMilliseconds
         if ($since -lt $minGap) {
@@ -817,8 +868,9 @@ function Invoke-Collect {
 }
 
 Invoke-Collect
-Start-Sleep -Milliseconds 300
+Start-Sleep -Milliseconds 1000
 Invoke-Collect
+$script:Primed = $true
 
 $names = @()
 for ($try = 0; $try -lt 8; $try++) {
@@ -828,7 +880,7 @@ for ($try = 0; $try -lt 8; $try++) {
         ([int]$p[0] * 64) + [int]$p[1]
     })
     if ($names.Count -ge $script:ThreadCount) { break }
-    Start-Sleep -Milliseconds 150
+    Start-Sleep -Milliseconds 1000
     Invoke-Collect
 }
 if ($names.Count -lt $script:ThreadCount) {
@@ -933,6 +985,23 @@ function Set-SortKey([string]$key) {
     if ($script:SortKey -eq $key) { $script:SortDesc = -not $script:SortDesc }
     else { $script:SortKey = $key; $script:SortDesc = $true }
     $script:Scroll = 0
+}
+
+function Get-SortedProcesses($Procs) {
+    if ($null -eq $Procs -or $Procs.Count -eq 0) { return @() }
+    $prop = switch ($script:SortKey) {
+        'name' { 'Name' }
+        'pid'  { 'Pid' }
+        'prio' { 'PrioBase' }
+        'cpu'  { 'Cpu' }
+        'gpu'  { 'Gpu' }
+        'mem'  { 'Mem' }
+        'vram' { 'Vram' }
+    }
+    return @($Procs | Sort-Object -Property `
+        @{ Expression = { $_.$prop }; Descending = $script:SortDesc }, `
+        @{ Expression = { $_.Name }; Descending = $false }, `
+        @{ Expression = { $_.Pid }; Descending = $false })
 }
 
 $script:Prof = @{
@@ -1059,12 +1128,18 @@ function Update-ProcessList([double]$TotalUsage) {
 
 function Get-Snapshot {
     $__sw = [Diagnostics.Stopwatch]::StartNew()
-    Invoke-Collect
+    if ($script:Primed) {
+        $script:Primed = $false
+    } else {
+        Invoke-Collect
+    }
     $script:Prof.collect += $__sw.Elapsed.TotalMilliseconds
 
     $__sw.Restart()
     $usage = [SysMonPdh]::Read($script:CtrTime)
     $perf  = [SysMonPdh]::Read($script:CtrPerf)
+    $freq  = @{}
+    if ($script:CtrFreq) { $freq = [SysMonPdh]::Read($script:CtrFreq) }
     $script:Prof.reads += $__sw.Elapsed.TotalMilliseconds
 
     $now = Get-Date
@@ -1087,6 +1162,7 @@ function Get-Snapshot {
 
     $cores = New-Object System.Collections.ArrayList
     $sum = 0.0
+    $usageSum = 0.0
     $peak = 0.0
     foreach ($c in $script:CoreList) {
         $u = 0.0
@@ -1095,10 +1171,21 @@ function Get-Snapshot {
         if ($perf.ContainsKey($c.Name)) { $pp = $perf[$c.Name] }
         $base = $script:NominalP
         $est = $false
-        if ($script:Hybrid -and $c.Eff -eq 0) { $base = $script:EBase; $est = $true }
+        if ($script:Hybrid -and $c.Eff -eq 0) {
+            # Processor Frequency 在混合 Intel 上对 E 核也返回封装标称值，
+            # 不能作为 E 核基频；必须优先使用 EBase（或 -ECoreBaseMHz）。
+            $base = $script:EBase
+            $est = $true
+        } elseif ($freq.ContainsKey($c.Name) -and [double]$freq[$c.Name] -gt 0) {
+            $base = [double]$freq[$c.Name]
+        }
         $mhz = $pp * $base / 100.0
         if ($mhz -lt 0) { $mhz = 0.0 }
+        if ($script:MaxTurbo -and [double]$script:MaxTurbo -gt 0 -and $mhz -gt [double]$script:MaxTurbo) {
+            $mhz = [double]$script:MaxTurbo
+        }
         $sum += $mhz
+        $usageSum += $u
         if ($mhz -gt $peak) { $peak = $mhz }
         [void]$cores.Add([pscustomobject]@{
             Label = $c.Label
@@ -1108,6 +1195,11 @@ function Get-Snapshot {
         })
     }
     $avg = if ($cores.Count -gt 0) { $sum / $cores.Count } else { 0.0 }
+    $usageAvg = if ($cores.Count -gt 0) { $usageSum / $cores.Count } else { 0.0 }
+    # 极少数启动帧可能拿不到 _Total，但每核数据有效；用每核均值兜底，避免显示 0%。
+    if ($cores.Count -gt 0 -and $total -le 0 -and $usageAvg -gt 0) { $total = $usageAvg }
+    if ($total -lt 0) { $total = 0.0 }
+    if ($total -gt 100) { $total = 100.0 }
 
     [void]$script:History.Add($total)
     while ($script:History.Count -gt $script:HistoryMax) { $script:History.RemoveAt(0) }
@@ -1297,6 +1389,7 @@ function Trunc-Display([string]$s, [int]$width) {
 }
 
 function Format-MemShort([double]$bytes) {
+    if ($bytes -ge 107374182400.0) { return ('{0:0}G' -f ($bytes / 1073741824.0)) }
     if ($bytes -ge 1073741824.0) { return ('{0:0.0}G' -f ($bytes / 1073741824.0)) }
     return ('{0:0}M' -f [Math]::Round($bytes / 1048576.0))
 }
@@ -1492,14 +1585,15 @@ function Build-Frame {
     # 汇总内部逐列对齐。
     $u = $Snap.TotalUsage
     $tempStr = Format-Temp $Snap.Temp
-    $gu = if ($g.Util -ne $null) { [double]$g.Util } else { 0.0 }
+    if ($Snap.Temp -ne $null -and $script:TempSource -eq 'ACPI') { $tempStr += ' ACPI' }
+    $gu = if ($g.Util -ne $null) { [double]$g.Util } else { $null }
     $gt = if ($g.Temp -ne $null) { [double]$g.Temp } else { $null }
     $gp = if ($g.Power -ne $null) { [double]$g.Power } else { $null }
     $gclk = if ($g.Clk -ne $null) { [double]$g.Clk } else { $null }
     $gmax = if ($g.MaxClk -ne $null) { [double]$g.MaxClk } else { $null }
     $memPct = if ($Snap.MemTotal -gt 0) { $Snap.MemUsed / $Snap.MemTotal * 100.0 } else { 0.0 }
     $cPct = if ($Snap.CommitTotal -gt 0) { $Snap.CommitUsed / $Snap.CommitTotal * 100.0 } else { 0.0 }
-    $mp = 0.0
+    $mp = $null
     if ($g.MemTotal -ne $null -and [double]$g.MemTotal -gt 0 -and $g.MemUsed -ne $null) {
         $mp = [double]$g.MemUsed / [double]$g.MemTotal * 100.0
     }
@@ -1565,6 +1659,11 @@ function Build-Frame {
                 if ($gpuX) { $gpuX += '  ' }
                 $gpuX += Format-Temp $gt
             }
+            if ($gp -ne $null) {
+                if ($gpuX) { $gpuX += '  ' }
+                $gpuX += ('{0:0.0}W' -f $gp)
+            }
+            if ($w -lt 30) { $cpuX = ''; $gpuX = '' }
             if (-not $g.Active -and $w -lt 52) { $gpuV = 'NO GPU' }
 
             $vramV = '--'
@@ -1572,6 +1671,9 @@ function Build-Frame {
                 $vramV = ('{0:0}/{1:0}M' -f [double]$g.MemUsed, [double]$g.MemTotal)
             }
             $vramX = ''
+            if ($g.MemClk -ne $null) {
+                $vramX = if ($g.MaxMemClk -ne $null) { ('{0:0}/{1:0}M' -f [double]$g.MemClk, [double]$g.MaxMemClk) } else { ('{0:0}M' -f $g.MemClk) }
+            }
 
             $memV = (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + 'G'
             $memX = ''
@@ -1591,6 +1693,7 @@ function Build-Frame {
 
         # 所有汇总条统一 10 格；不再按宽度拉长/对齐。
         $sumBarW = 10
+        if ($w -lt 30) { $cpuX = ''; $gpuX = '' }
 
         $sumRows = @(
             @{ L = 'CPU';    P = $u;      V = $cpuV;  X = $cpuX },
@@ -1601,9 +1704,19 @@ function Build-Frame {
         )
         foreach ($row in $sumRows) {
             $vText = if ($row.L -eq 'CPU' -or $row.L -eq 'GPU') { Pad-Right $row.V $valW } else { Pad-Left $row.V $valW }
-            $line = ' ' + ([string]$row.L).PadRight(7) + (New-Bar $row.P $sumBarW) + ' ' +
-                    ('{0,3:0}%' -f [Math]::Round($row.P)) + '  ' +
+            $bar = if ($row.P -eq $null) { ' ' * $sumBarW } else { New-Bar $row.P $sumBarW }
+            $pct = if ($row.P -eq $null) { '  --' } else { '{0,3:0}%' -f [Math]::Round($row.P) }
+            $line = ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' +
                     $vText + '  ' + $row.X
+            if ($row.X -and (Get-DisplayWidth $line) -gt $w) {
+                $shortX = ''
+                if ($row.L -eq 'CPU') { $shortX = $tempStr }
+                elseif ($row.L -eq 'GPU' -and $gt -ne $null) { $shortX = Format-Temp $gt }
+                $shortLine = if ($shortX) { ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' + $vText + '  ' + $shortX }
+                             else { ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' + $vText }
+                if ((Get-DisplayWidth $shortLine) -le $w) { $line = $shortLine }
+                else { $line = ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' + $vText }
+            }
             [void]$lines.Add($line)
         }
     } else {
@@ -1613,19 +1726,46 @@ function Build-Frame {
         if ($cpuMax -ne $null) { $cpuX = 'Max ' + ('{0:0.0}G' -f $cpuMax) }
         if ($cpuX) { $cpuX += '  ' }
         $cpuX += $tempStr
-        [void]$lines.Add((' ' + 'CPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($u)) + '  ' + $cpuV + '  ' + $cpuX)
+        $cpuLine = (' ' + 'CPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($u)) + '  ' + $cpuV + '  ' + $cpuX
+        if ($cpuX -and (Get-DisplayWidth $cpuLine) -gt $w) {
+            $cpuLine = (' ' + 'CPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($u)) + '  ' + $cpuV
+        }
+        [void]$lines.Add($cpuLine)
+        $gpuPct = if ($gu -ne $null) { '{0,3:0}%' -f [Math]::Round($gu) } else { '  --' }
         if ($g.Active) {
             $gpuV = if ($gclk -ne $null) { ('{0:0}M' -f $gclk) } else { '--' }
             $gpuX = if ($gmax -ne $null) { 'Max ' + ('{0:0}M' -f $gmax) } else { '' }
-            $gpuLine = (' ' + 'GPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($gu)) + '  ' + $gpuV
+            if ($gt -ne $null) {
+                if ($gpuX) { $gpuX += '  ' }
+                $gpuX += Format-Temp $gt
+            }
+            if ($gp -ne $null) {
+                if ($gpuX) { $gpuX += '  ' }
+                $gpuX += ('{0:0.0}W' -f $gp)
+            }
+            $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct + '  ' + $gpuV
             if ($gpuX) { $gpuLine += '  ' + $gpuX }
+            if ($gpuX -and (Get-DisplayWidth $gpuLine) -gt $w) {
+                $gpuMax = if ($gmax -ne $null) { 'Max ' + ('{0:0}M' -f $gmax) } else { '' }
+                $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct + '  ' + $gpuV
+                if ($gpuMax -and (Get-DisplayWidth ($gpuLine + '  ' + $gpuMax)) -le $w) {
+                    $gpuLine += '  ' + $gpuMax
+                }
+            }
             [void]$lines.Add($gpuLine)
         } else {
-            [void]$lines.Add((' ' + 'GPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($gu)) + '  NO NVIDIA SENSOR')
+            $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct + '  NO NVIDIA SENSOR'
+            if ((Get-DisplayWidth $gpuLine) -gt $w) { $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct }
+            [void]$lines.Add($gpuLine)
         }
-        [void]$lines.Add((' ' + 'VRAM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($mp)))
-        [void]$lines.Add((' ' + 'MEM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($memPct)) + '  ' + (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + 'G')
-        [void]$lines.Add((' ' + 'COMMIT'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($cPct)) + '  ' + (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + 'G')
+        $vramPct = if ($mp -ne $null) { '{0,3:0}%' -f [Math]::Round($mp) } else { '  --' }
+        [void]$lines.Add((' ' + 'VRAM'.PadRight(7)) + $vramPct)
+        $memLine = (' ' + 'MEM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($memPct)) + '  ' + (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + 'G'
+        if ((Get-DisplayWidth $memLine) -gt $w) { $memLine = (' ' + 'MEM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($memPct)) }
+        [void]$lines.Add($memLine)
+        $comLine = (' ' + 'COMMIT'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($cPct)) + '  ' + (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + 'G'
+        if ((Get-DisplayWidth $comLine) -gt $w) { $comLine = (' ' + 'COMMIT'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($cPct)) }
+        [void]$lines.Add($comLine)
     }
     [void]$lines.Add($script:SepChar * $w)
     [void]$lines.Add('')
@@ -1641,28 +1781,36 @@ function Build-Frame {
     if ($script:SingleFrameMode -and $procRows -gt 25) { $procRows = 25 }
     $script:ProcPage = $procRows
 
-    if ($w -ge 66) {
-        # 名称列吸收剩余宽度，让数值列贴住右边缘
-        $nameW = [Math]::Max(8, $w - 42)
-        $pidW = 6; $prioW = 6; $cpuW = 6; $memW = 7; $gpuW = 4; $vramW = 7
-        $prioLabel = 'PRIO'
-    } elseif ($w -ge 50) {
-        $nameW = [Math]::Max(6, $w - 38)
-        $pidW = 5; $prioW = 6; $cpuW = 5; $memW = 6; $gpuW = 4; $vramW = 6
-        $prioLabel = 'PRIO'
+    # 进程表按宽度逐列降级：始终保留 NAME/PID/CPU%，宽度足够再增加 MEM/PRIO/GPU/VRAM。
+    if ($w -ge 43) {
+        $nameW = $w - 38
+        $pidW = 6; $prioW = 5; $cpuW = 6; $memW = 5; $gpuW = 5; $vramW = 5
+        $showPrio = $true; $showMem = $true; $showGpu = $true; $showVram = $true
+    } elseif ($w -ge 37) {
+        $nameW = $w - 32
+        $pidW = 6; $prioW = 5; $cpuW = 6; $memW = 5; $gpuW = 5; $vramW = 0
+        $showPrio = $true; $showMem = $true; $showGpu = $true; $showVram = $false
+    } elseif ($w -ge 31) {
+        $nameW = $w - 26
+        $pidW = 6; $prioW = 5; $cpuW = 6; $memW = 5; $gpuW = 0; $vramW = 0
+        $showPrio = $true; $showMem = $true; $showGpu = $false; $showVram = $false
+    } elseif ($w -ge 25) {
+        $nameW = $w - 20
+        $pidW = 6; $prioW = 0; $cpuW = 6; $memW = 5; $gpuW = 0; $vramW = 0
+        $showPrio = $false; $showMem = $true; $showGpu = $false; $showVram = $false
     } else {
-        $nameW = [Math]::Max(5, $w - 33)
-        $pidW = 5; $prioW = 4; $cpuW = 5; $memW = 5; $gpuW = 3; $vramW = 5
-        $prioLabel = 'PRIO'
+        $nameW = $w - 14
+        $pidW = 6; $prioW = 0; $cpuW = 6; $memW = 0; $gpuW = 0; $vramW = 0
+        $showPrio = $false; $showMem = $false; $showGpu = $false; $showVram = $false
     }
 
     $arrow = if ($script:SortDesc) { 'v' } else { '^' }
     $hName = 'NAME'
     $hPid = 'PID'
-    $hPrio = $prioLabel
+    $hPrio = 'PRIO'
     $hCpu = 'CPU%'
     $hMem = 'MEM'
-    $hGpu = if ($gpuW -ge 4) { 'GPU%' } else { 'G%' }
+    $hGpu = 'GPU%'
     $hVram = 'VRAM'
     switch ($script:SortKey) {
         'name' { $hName += $arrow }
@@ -1673,32 +1821,28 @@ function Build-Frame {
         'mem'  { $hMem += $arrow }
         'vram' { $hVram += $arrow }
     }
-    $tableHeader = (Pad-Right $hName $nameW) + ' ' + (Pad-Left $hPid $pidW) + ' ' +
-                   (Pad-Right $hPrio $prioW) + ' ' + (Pad-Left $hCpu $cpuW) + ' ' +
-                   (Pad-Left $hMem $memW) + ' ' + (Pad-Left $hGpu $gpuW) + ' ' +
-                   (Pad-Left $hVram $vramW)
+
+    $colDefs = @(
+        @{ Key = 'name'; Header = $hName; Width = $nameW; Align = 'left' }
+        @{ Key = 'pid';  Header = $hPid;  Width = $pidW;  Align = 'right' }
+    )
+    if ($showPrio) { $colDefs += @{ Key = 'prio'; Header = $hPrio; Width = $prioW; Align = 'left' } }
+    $colDefs += @{ Key = 'cpu'; Header = $hCpu; Width = $cpuW; Align = 'right' }
+    if ($showMem)  { $colDefs += @{ Key = 'mem';  Header = $hMem;  Width = $memW;  Align = 'right' } }
+    if ($showGpu)  { $colDefs += @{ Key = 'gpu';  Header = $hGpu;  Width = $gpuW;  Align = 'right' } }
+    if ($showVram) { $colDefs += @{ Key = 'vram'; Header = $hVram; Width = $vramW; Align = 'right' } }
+
+    $headerParts = foreach ($c in $colDefs) {
+        if ($c.Align -eq 'right') { Pad-Left $c.Header $c.Width }
+        else { Pad-Right $c.Header $c.Width }
+    }
+    $tableHeader = $headerParts -join ' '
     [void]$lines.Add($tableHeader)
 
     $tableStart = $lines.Count
     $procs = $Snap.Procs
     if ($procs -eq $null) { $procs = @() }
-    if ($procs.Count -gt 0) {
-        $prop = switch ($script:SortKey) {
-            'name' { 'Name' }
-            'pid'  { 'Pid' }
-            'prio' { 'PrioBase' }
-            'cpu'  { 'Cpu' }
-            'gpu'  { 'Gpu' }
-            'mem'  { 'Mem' }
-            'vram' { 'Vram' }
-        }
-        $sorted = @($procs | Sort-Object -Property `
-            @{ Expression = { $_.$prop }; Descending = $script:SortDesc }, `
-            @{ Expression = { $_.Name }; Descending = $false }, `
-            @{ Expression = { $_.Pid }; Descending = $false })
-    } else {
-        $sorted = @()
-    }
+    $sorted = Get-SortedProcesses $procs
 
     $maxScroll = [Math]::Max(0, $sorted.Count - $procRows)
     if ($script:Scroll -gt $maxScroll) { $script:Scroll = $maxScroll }
@@ -1707,15 +1851,21 @@ function Build-Frame {
     $shownCount = 0
     for ($i = 0; $i -lt $procRows -and ($script:Scroll + $i) -lt $sorted.Count; $i++) {
         $p = $sorted[$script:Scroll + $i]
-        $nm = Trunc-Display (Get-ProcDisplayName ([string]$p.Name)) $nameW
-        $row = (Pad-Right $nm $nameW) + ' ' +
-               (Pad-Left ([string]$p.Pid) $pidW) + ' ' +
-               (Pad-Right (Get-PriorityName $p.PrioBase ($prioW -lt 6)) $prioW) + ' ' +
-               (Pad-Left (('{0:0.0}' -f $p.Cpu) + '%') $cpuW) + ' ' +
-               (Pad-Left (Format-MemShort $p.Mem) $memW) + ' ' +
-               (Pad-Left (('{0:0}' -f $p.Gpu) + '%') $gpuW) + ' ' +
-               (Pad-Left (Format-MemShort $p.Vram) $vramW)
-        [void]$lines.Add($row)
+        $values = @{
+            name = Trunc-Display (Get-ProcDisplayName ([string]$p.Name)) $nameW
+            pid  = [string]$p.Pid
+            prio = Get-PriorityName $p.PrioBase ($prioW -lt 5)
+            cpu  = ('{0:0.0}%' -f $p.Cpu)
+            mem  = Format-MemShort $p.Mem
+            gpu  = ('{0:0}%' -f $p.Gpu)
+            vram = Format-MemShort $p.Vram
+        }
+        $parts = foreach ($c in $colDefs) {
+            $text = [string]$values[$c.Key]
+            if ($c.Align -eq 'right') { Pad-Left $text $c.Width }
+            else { Pad-Right $text $c.Width }
+        }
+        [void]$lines.Add($parts -join ' ')
         $shownCount++
     }
     for ($i = $shownCount; $i -lt $procRows; $i++) { [void]$lines.Add('') }
@@ -1744,6 +1894,18 @@ function Build-Frame {
     }
     foreach ($fl in $footerLines) { [void]$lines.Add($fl) }
 
+    # 极矮窗口：固定布局可能超过请求高度；优先保留标题、顶部内容和页脚。
+    if ($lines.Count -gt $h -and $h -gt 0) {
+        $footerCount = [Math]::Min($footerLines.Count, [Math]::Max(0, $h - 1))
+        $bodyCount = [Math]::Max(0, $h - 1 - $footerCount)
+        $clipped = New-Object System.Collections.Generic.List[string]
+        [void]$clipped.Add($lines[0])
+        for ($i = 1; $i -le $bodyCount -and $i -lt $lines.Count; $i++) { [void]$clipped.Add($lines[$i]) }
+        $footerStart = $lines.Count - $footerCount
+        for ($i = $footerStart; $i -lt $lines.Count; $i++) { [void]$clipped.Add($lines[$i]) }
+        $lines = $clipped
+    }
+
     $out = New-Object System.Collections.Generic.List[string]
     foreach ($l in $lines) {
         $s = Limit-Line $l $w -Pad:$script:PadLines
@@ -1751,13 +1913,6 @@ function Build-Frame {
         [void]$out.Add($s)
     }
     return $out
-}
-function Get-TempSourceText {
-    switch ($script:TempSource) {
-        'LHM'  { return 'LHM (CPU Package)' }
-        'ACPI' { return 'ACPI zone (not CPU package)' }
-        default { return 'N/A' }
-    }
 }
 
 # ======================================================================
@@ -1794,13 +1949,11 @@ if ($Json) {
         [ordered]@{
             label         = [string]$_.Label
             usagePercent  = Get-RoundedValue $_.Usage 1
-            mhz           = Get-RoundedValue $_.Mhz 0
+            mhz           = if ($_.Mhz -gt 0) { Get-RoundedValue $_.Mhz 0 } else { $null }
             estimated     = [bool]$_.Est
         }
     })
-    $procs = @($snap.Procs |
-        Sort-Object -Property @{ Expression = { $_.Cpu }; Descending = $true }, Name |
-        ForEach-Object {
+    $procs = @(Get-SortedProcesses $snap.Procs | ForEach-Object {
             [ordered]@{
                 name         = Get-ProcDisplayName ([string]$_.Name)
                 pid          = [int]$_.Pid

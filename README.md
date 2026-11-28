@@ -15,7 +15,7 @@
 
 ![isSlow demo](assets/demo-slow.svg)
 
-一个零依赖的 Windows 终端系统监视器：把**每核频率、CPU/GPU 时钟、温度、显存、提交量和进程表**放在同一屏，专门回答一个问题——**这台机器/这个任务，是任务重，还是被限流了？**
+一个零依赖的 Windows 终端系统监视器：把**每逻辑处理器频率、CPU/GPU 时钟、温度、显存、提交量和进程表**放在同一屏，专门回答一个问题——**这台机器/这个任务，是任务重，还是被限流了？**
 
 单 PowerShell 脚本，不需要 Python、驱动、管理员，也不需要安装服务；本机终端、Windows Terminal、SSH、手机 Termux 都能用。
 
@@ -31,7 +31,7 @@
 | `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | 正常满载，任务只是重 |
 | `GPU 99% @ 210 MHz · Max 3105 MHz` | GPU 没跑到该有的时钟，检查驱动/功耗墙 |
 | `COMMIT 95%` | 提交量接近上限，系统开始吃页面文件 |
-| 每核 `P0..P7` 一列，从上到下 | 列优先排列，方便纵向比较 |
+| 每个逻辑处理器（例如本机 `P0..P15` / `E0..E7`）一列 | 列优先排列，方便纵向比较；P0–P15 是 8 个 P 核的 16 个逻辑线程，不同机型的数量不同 |
 
 正常满载与降频的对比：
 
@@ -53,12 +53,12 @@
 
 ## 功能
 
-- **每核使用率 + 当前频率**：P/E 核分开；E 核估算值用 `~` 标记。
+- **每逻辑处理器使用率 + 当前频率**：P/E 标签数量随 CPU 拓扑变化（本机示例为 8P+8E，P0–P15 是 P 核的 16 个逻辑线程）；E 核始终用 EBase/`-ECoreBaseMHz` 估算并标 `~`。
 - **CPU 当前频率 / 最大睿频 / 温度**：最大睿频来自内置 253 个 Intel/AMD 型号库，也可 `-MaxTurboMHz` 覆盖。
 - **GPU 型号显示在顶栏**；GPU 使用率、当前/最大核心频率、温度、功耗、显存、显存频率（NVIDIA）。
 - **每进程 GPU% 与显存**：基于 WDDM 计数器，和任务管理器同源。
 - **进程表**：CPU%、工作集、优先级、GPU%、VRAM；N/I/P/C/G/M/V 排序，方向切换，Up/Down、PgUp/PgDn、Home/End 滚动。
-- **10 格进度条**：每核和汇总统一 10 格，窄屏也有紧凑布局。
+- **10 格进度条**：每逻辑处理器和汇总统一 10 格，窄屏也有紧凑布局。
 - **汇总列对齐**：CPU/GPU 当前频率贴近使用量，最大频率带 `Max` 标签放在下一列首位。
 - **进程名带 `.exe` 后缀**：`chrome.exe`、`ffmpeg.exe`；`IDLE`、`System` 等系统伪进程保持原样。
 - **备用屏幕渲染**：滚轮不会把整屏推走，只有进程表随按键滚动，退出恢复原终端。
@@ -170,7 +170,7 @@ isslow -Json | ConvertFrom-Json
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -211,23 +211,25 @@ isslow -Json | ConvertFrom-Json
 ```
 顶栏   CPU 型号 + GPU 型号 + 核心/线程 + 时间 + 进程范围
 （空行）
-每核（最上面，竖排：从上到下，再从左到右）
+每逻辑处理器（最上面，标签随拓扑变化；本机为 P0–P15 / E0–E7，竖排：从上到下，再从左到右）
 汇总   CPU / GPU / VRAM / MEM / COMMIT：标签、条、百分比、主值、附加信息逐列对齐
        CPU    当前频率   最大频率   温度
        GPU    当前核心频率   最大频率   温度   功耗
        VRAM   使用量 / 总量   当前/最大显存频率
        MEM    使用量 / 总量   DDR5-5400
        COMMIT 提交量 / 上限
-进程表 NAME PID PRIO CPU% MEM GPU% VRAM
+进程表 NAME PID PRIO CPU% MEM GPU% VRAM（窄屏按优先级逐列减少，NAME/PID/CPU% 始终保留）
 ```
+
+窄屏下汇总也会省略放不下的次要字段（如 GPU 功耗/显存频率）；表格列按宽度逐级降级，不会把数值从中间截断。
 
 ### 数据口径
 
-- 每核使用率/频率来自 PDH，与任务管理器同源；无 WMI 轮询开销。
-- 每核频率 = `% Processor Performance × 基准频率`；P/E 核分开，E 核为估算。
+- 每逻辑处理器使用率/频率来自 PDH；使用率是 `Processor Time`（忙时），任务管理器总体 CPU 使用 `Processor Utility`，睿频下读数可能更高。
+- 频率 = `% Processor Performance × 基准频率`；P 核/非混合优先取 PDH 每实例 `Processor Frequency`，E 核始终用 `EBase`（默认 0.75×P 基频或 `-ECoreBaseMHz`）估算并标 `~`。
 - 进程 CPU% 是占整机比例；`MEM` 是工作集（专用 + 共享）。
 - 每进程 GPU%/VRAM 来自 WDDM 计数器。
-- GPU 时钟/温度/功耗来自 `nvidia-smi`。
+- GPU 时钟/温度/功耗来自 `nvidia-smi`（多卡时取第一块 NVIDIA GPU）；进程 GPU%/VRAM 来自 WDDM。
 - CPU 温度优先 LHM（如可用），否则 ACPI 区域温度。
 - 最大睿频来自 `cpu-turbo.json`（Notebookcheck 数据，已用 Intel ARK 抽检）。
 
@@ -239,7 +241,7 @@ isslow -Json | ConvertFrom-Json
 |---|---|---|---|---|
 | 终端 / SSH | ❌ | ❌ | ✅（仅 GPU） | ✅ |
 | 免安装 / 免管理员 | 内置 | 需安装 | 需驱动 | ✅ 单脚本 |
-| 每核频率 | ❌ | ✅ | ❌ | ✅ |
+| 逻辑处理器频率 | ❌ | ✅ | ❌ | ✅ |
 | CPU 温度 | ❌ | ✅（驱动） | ❌ | ✅（LHM/ACPI） |
 | GPU 时钟/温度 | 有限 | ✅ | ✅ | ✅（NVIDIA） |
 | 进程表 | ✅ | ❌ | ❌ | ✅ |

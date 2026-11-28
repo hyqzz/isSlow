@@ -11,7 +11,7 @@ function Assert-True {
 Assert-True (Test-Path $script) "isslow.ps1 not found at $script"
 
 $version = (& $script -Version) -join "`n"
-Assert-True ($version -match '^isSlow 3\.1\.0$') "unexpected version output: $version"
+Assert-True ($version -match '^isSlow 3\.1\.1$') "unexpected version output: $version"
 
 foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     $lines = @(& $script -Once -Cols $w -Rows 30)
@@ -43,6 +43,11 @@ for ($i = 0; $i -lt $frame80.Count; $i++) {
     if ($frame80[$i] -match '^NAME\s+PID') { $headerIndex = $i; break }
 }
 Assert-True ($headerIndex -gt 0) '80x30: process header missing'
+$header80 = $frame80[$headerIndex]
+Assert-True ($header80.IndexOf('PRIO') -lt $header80.IndexOf('CPU%')) '80x30: PRIO must be before CPU%'
+Assert-True ($header80.IndexOf('CPU%') -lt $header80.IndexOf('MEM')) '80x30: CPU% must be before MEM'
+Assert-True ($header80.IndexOf('MEM') -lt $header80.IndexOf('GPU%')) '80x30: MEM must be before GPU%'
+Assert-True ($header80.IndexOf('GPU%') -lt $header80.IndexOf('VRAM')) '80x30: GPU% must be before VRAM'
 Assert-True ([string]::IsNullOrWhiteSpace($frame80[$headerIndex - 1])) '80x30: blank line above process header missing'
 Assert-True ($frame80[-2] -match '^\s*_+$') '80x30: process/footer separator missing'
 Assert-True ($frame80[-1] -match 'SORT\[') '80x30: footer is not directly below the separator'
@@ -59,14 +64,79 @@ Assert-True $rangeNext.Success "200x30: next page range missing: $($frameNext[0]
 Assert-True ([int]$rangeNext.Groups[1].Value -eq ($pageRows + 1)) "200x30: next page does not start after the first"
 Assert-True ((([int]$rangeNext.Groups[2].Value - [int]$rangeNext.Groups[1].Value) + 1) -eq $pageRows) "200x30: next page size changed"
 
+foreach ($h in 10, 12, 16) {
+    $short = @(& $script -Once -Cols 80 -Rows $h)
+    Assert-True ($short.Count -eq $h) "80x${h}: frame height is $($short.Count)"
+    Assert-True ($short[-1] -match 'SORT\[') "80x${h}: footer was clipped away"
+}
+
+$frame20 = @(& $script -Once -Cols 20 -Rows 20)
+$header20 = $frame20 | Where-Object { $_ -match '^NAME' } | Select-Object -First 1
+Assert-True ($header20 -match 'PID' -and $header20 -match 'CPU%') '20 cols: core process columns missing'
+Assert-True ($header20 -notmatch 'VRAM') '20 cols: VRAM should be hidden'
+Assert-True (($frame20 | ForEach-Object { $_.Length } | Measure-Object -Maximum).Maximum -le 20) '20 cols: line overflow'
+
+$frame37 = @(& $script -Once -Cols 37 -Rows 20)
+$header37 = $frame37 | Where-Object { $_ -match '^NAME' } | Select-Object -First 1
+Assert-True ($header37 -match 'GPU%' -and $header37 -notmatch 'VRAM') '37 cols: expected GPU but no VRAM'
+
+$frame43 = @(& $script -Once -Cols 43 -Rows 20)
+$header43 = $frame43 | Where-Object { $_ -match '^NAME' } | Select-Object -First 1
+Assert-True ($header43 -match 'VRAM') '43 cols: VRAM column missing'
+
+foreach ($w in 50, 80) {
+    foreach ($key in 'gpu', 'prio', 'vram') {
+        $sortedFrame = @(& $script -Once -Cols $w -Rows 20 -Sort $key)
+        $hdr = $sortedFrame | Where-Object { $_ -match '^NAME' } | Select-Object -First 1
+        Assert-True ($hdr -match 'VRAM') "width ${w} sort ${key}: VRAM header truncated"
+        Assert-True ($hdr.Length -le $w) "width ${w} sort ${key}: header overflow"
+    }
+}
+
+$fake = Join-Path $env:TEMP ('isslow-fake-gpu-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $fake | Out-Null
+try {
+    '@echo off
+exit /b 0' | Set-Content (Join-Path $fake 'nvidia-smi.cmd') -Encoding ASCII
+    $oldPath = $env:Path
+    $env:Path = "$fake;$oldPath"
+    $noGpu = @(& $script -Once -Cols 100 -Rows 20)
+    $gpuLine = $noGpu | Where-Object { $_ -match '^ GPU' } | Select-Object -First 1
+    Assert-True ($gpuLine -match 'NO NVIDIA SENSOR') 'no NVIDIA: sensor marker missing'
+    Assert-True ($gpuLine -notmatch ' 0%') 'no NVIDIA: GPU must not show a false 0%'
+} finally {
+    $env:Path = $oldPath
+    Remove-Item $fake -Recurse -Force
+}
+
 $jsonText = (& $script -Json) -join "`n"
 $json = $jsonText | ConvertFrom-Json
 Assert-True ($json.schema -eq 'isslow.snapshot.v1') "unexpected JSON schema"
 Assert-True ($json.name -eq 'isSlow') "unexpected JSON name"
-Assert-True ($json.version -eq '3.1.0') "unexpected JSON version"
+Assert-True ($json.version -eq '3.1.1') "unexpected JSON version"
 Assert-True ($json.cpu.cores -gt 0) "JSON has no cores"
 Assert-True ($json.processes.Count -gt 0) "JSON has no processes"
 Assert-True ($json.processes[0].name -notmatch 'IDLE\.exe$') "IDLE must not get an .exe suffix"
 Assert-True ($json.cpu.perCore.Count -eq $json.cpu.threads) "perCore count does not match threads"
+
+$eCores = @($json.cpu.perCore | Where-Object { $_.label -like 'E*' })
+if ($eCores.Count -gt 0) {
+    Assert-True (($eCores | Where-Object { -not $_.estimated }).Count -eq 0) 'E cores must be marked as estimated'
+}
+
+Assert-True (($frame80 | Where-Object { $_ -match '\bNORM\b' } | Measure-Object).Count -gt 0) '80x30: full priority label missing'
+
+$coreAvg = ($json.cpu.perCore | Measure-Object -Property usagePercent -Average).Average
+Assert-True ([Math]::Abs($json.cpu.usagePercent - $coreAvg) -le 3) "total CPU and per-core average disagree by more than 3 points"
+
+if ($json.cpu.tempSource -eq 'ACPI') {
+    $cpuLine = $frame80 | Where-Object { $_ -match '^ CPU' } | Select-Object -First 1
+    Assert-True ($cpuLine -match 'ACPI') 'ACPI temperature is not labelled on screen'
+}
+
+$jsonPid = (& $script -Json -Sort pid -Ascending) -join "`n" | ConvertFrom-Json
+$pids = @($jsonPid.processes | ForEach-Object { [int]$_.pid })
+$pidsSorted = @($pids | Sort-Object)
+Assert-True (($pids -join ',') -eq ($pidsSorted -join ',')) 'JSON ignored -Sort pid -Ascending'
 
 Write-Output 'isSlow tests passed.'

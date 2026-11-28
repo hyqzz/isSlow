@@ -2,7 +2,7 @@
 
 ## What is isSlow?
 
-A zero-dependency Windows terminal monitor that shows per-core clocks, CPU/GPU temperatures, VRAM, commit charge and a process table on one screen. It answers: **is this machine/task heavy, or throttled?**
+A zero-dependency Windows terminal monitor that shows per-logical-processor clocks, CPU/GPU temperatures, VRAM, commit charge and a process table on one screen. It answers: **is this machine/task heavy, or throttled?**
 
 ## Is it safe? Does it send data anywhere?
 
@@ -18,7 +18,11 @@ Reading the CPU package temperature needs a kernel driver. With HVCI (Memory Int
 
 ## Why is E-core frequency marked `~`?
 
-Windows exposes core performance as a percentage of a base clock. E-core base is not exposed per core, so isSlow estimates it (default 0.75 × P-core base). Override with `-ECoreBaseMHz`.
+Windows exposes core performance as a percentage of a base clock. E-core base is not exposed reliably; the per-instance `Processor Frequency` counter reports the package nominal on hybrid Intel CPUs, so isSlow always estimates E cores from `EBase` (default 0.75 × P-core base) and marks them `~`. Override with `-ECoreBaseMHz`.
+
+## Why does CPU% differ from Task Manager?
+
+isSlow shows PDH `Processor Time` (busy time). Task Manager's overall CPU uses `Processor Utility`, which accounts for turbo/performance state and can read higher on boost. Process CPU% is Time-based in both tools.
 
 ## Does it support AMD / Intel GPUs?
 

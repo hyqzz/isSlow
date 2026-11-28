@@ -1,5 +1,31 @@
 # Changelog
 
+## v3.1.1 - 2026-11-28
+
+- First-frame/one-shot sampling now uses a full 1 s PDH window; total CPU falls
+  back to the per-core mean when `_Total` is missing, so `-Once`/`-Json` no
+  longer show CPU 0% while cores are busy.
+- Clarified the CPU metric: usage is PDH `Processor Time` (busy time); Task
+  Manager's overall CPU uses `Processor Utility`, which can be higher under
+  turbo. Process CPU% remains Time-based.
+- No NVIDIA sensor: GPU/VRAM usage now shows `--`/no bar instead of a false 0%;
+  JSON remains `null`.
+- ACPI temperatures are labelled on screen; the source is recomputed on every
+  update so it cannot stay stuck on ACPI after LHM recovers.
+- Process table adapts by width: header arrows no longer truncate VRAM, and
+  narrow terminals drop VRAM/GPU/PRIO/MEM columns in priority order while
+  always keeping NAME/PID/CPU%.
+- Short terminals clip the frame to the requested height while keeping the
+  footer visible.
+- JSON respects `-Sort`/`-Ascending`; missing per-core MHz is `null`, not 0.
+- CPU core/thread totals sum all sockets; per-instance PDH `Processor
+  Frequency` is preferred for P/non-hybrid cores, while E cores use the
+  EBase/`-ECoreBaseMHz` estimate (and stay marked `~`); bar rounding no longer
+  makes 5% look empty.
+- `-NoVt` disables the alternate screen; `-ForceInteractive` now attempts live
+  mode when redirected; `nvidia-smi` calls have a 2 s timeout. GPU summary uses
+  the first NVIDIA GPU.
+
 ## v3.1.0 - 2026-11-28
 
 - The installer now installs to `%LOCALAPPDATA%\Programs\isslow`: the launcher

@@ -13,7 +13,7 @@
 
 ![isSlow demo](assets/demo-slow.svg)
 
-A zero-dependency Windows terminal system monitor that puts **per-core clocks, CPU/GPU clocks, temperatures, VRAM, commit charge and a process table** on one screen, to answer one question: **is this machine/task heavy, or throttled?**
+A zero-dependency Windows terminal system monitor that puts **per-logical-processor clocks, CPU/GPU clocks, temperatures, VRAM, commit charge and a process table** on one screen, to answer one question: **is this machine/task heavy, or throttled?**
 
 One PowerShell script. No Python, no driver, no admin, no service. Works in Windows Terminal, conhost, over SSH, and on a phone.
 
@@ -29,7 +29,7 @@ One PowerShell script. No Python, no driver, no admin, no service. Works in Wind
 | `CPU 94% @ 4.42 GHz · Max 4.80 GHz · 68°C` | Healthy full load |
 | `GPU 99% @ 210 MHz · Max 3105 MHz` | GPU is not reaching its clock |
 | `COMMIT 95%` | Commit charge near the limit; paging starts |
-| Per-core `P0..P7` in a column | Column-major, easy to compare vertically |
+| Each logical processor (e.g. `P0..P15` / `E0..E7` on this 8P+8E machine) in a column | Column-major; labels and counts vary by CPU topology |
 
 Healthy vs throttled:
 
@@ -51,7 +51,7 @@ Utilization alone makes those look identical. isSlow puts clocks and temperature
 
 ## Features
 
-- Per-core usage and current clock; P/E cores; E-core estimates marked `~`.
+- Per-logical-processor usage and current clock; P/E labels follow the CPU topology (this machine: 8P+8E, P0–P15 are the P-core threads). E cores always use the EBase/`-ECoreBaseMHz` estimate and are marked `~`.
 - CPU current/max turbo and temperature; 253-model Intel/AMD turbo library; `-MaxTurboMHz` override.
 - GPU model in the title; GPU usage, current/max core clock, temperature, power, VRAM and memory clock (NVIDIA).
 - Per-process GPU% and VRAM from WDDM counters (same source as Task Manager).
@@ -168,7 +168,7 @@ Excerpt:
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
@@ -216,16 +216,18 @@ Summary CPU / GPU / VRAM / MEM / COMMIT, columns aligned
         VRAM   used / total    memory clock
         MEM    used / total    RAM type/speed
         COMMIT used / limit
-Table  NAME PID PRIO CPU% MEM GPU% VRAM
+Table  NAME PID PRIO CPU% MEM GPU% VRAM (narrow terminals drop columns by priority; NAME/PID/CPU% stay)
 ```
+
+At narrow widths, secondary summary fields (GPU power/memory clock) are omitted rather than cut mid-value.
 
 ### Data sources
 
-- Per-core usage/clock from PDH (same source as Task Manager), no WMI polling.
-- Clock = `% Processor Performance × base`; P/E split; E-core estimates.
+- Per-logical-processor usage/clock from PDH; usage is `Processor Time` (busy time). Task Manager's overall CPU uses `Processor Utility`, which can read higher under turbo.
+- Clock = `% Processor Performance × base`; P/non-hybrid cores prefer per-instance PDH `Processor Frequency`; E cores always use the EBase estimate (0.75×P base or `-ECoreBaseMHz`) and are marked `~`.
 - Process CPU% is machine-wide; `MEM` is working set.
 - Per-process GPU/VRAM from WDDM counters.
-- GPU clocks/temps/power from `nvidia-smi`.
+- GPU clocks/temps/power from `nvidia-smi` (first NVIDIA GPU when multiple); per-process GPU/VRAM from WDDM.
 - CPU temperature from LHM when available, otherwise the ACPI zone.
 - Max turbo from `cpu-turbo.json` (Notebookcheck data, spot-checked against Intel ARK).
 
@@ -237,7 +239,7 @@ Table  NAME PID PRIO CPU% MEM GPU% VRAM
 |---|---|---|---|---|
 | Terminal / SSH | ❌ | ❌ | ✅ (GPU only) | ✅ |
 | No install / no admin | built-in | install | driver | ✅ one script |
-| Per-core clocks | ❌ | ✅ | ❌ | ✅ |
+| Logical CPU clocks | ❌ | ✅ | ❌ | ✅ |
 | CPU temperature | ❌ | ✅ (driver) | ❌ | ✅ (LHM/ACPI) |
 | GPU clocks/temp | limited | ✅ | ✅ | ✅ (NVIDIA) |
 | Process table | ✅ | ❌ | ❌ | ✅ |
