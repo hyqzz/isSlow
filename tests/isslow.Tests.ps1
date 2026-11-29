@@ -11,7 +11,7 @@ function Assert-True {
 Assert-True (Test-Path $script) "isslow.ps1 not found at $script"
 
 $version = (& $script -Version) -join "`n"
-Assert-True ($version -match '^isSlow 3\.2\.2$') "unexpected version output: $version"
+Assert-True ($version -match '^isSlow 3\.2\.3$') "unexpected version output: $version"
 
 foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     $lines = @(& $script -Once -Cols $w -Rows 30)
@@ -132,7 +132,7 @@ $jsonText = (& $script -Json) -join "`n"
 $json = $jsonText | ConvertFrom-Json
 Assert-True ($json.schema -eq 'isslow.snapshot.v1') "unexpected JSON schema"
 Assert-True ($json.name -eq 'isSlow') "unexpected JSON name"
-Assert-True ($json.version -eq '3.2.2') "unexpected JSON version"
+Assert-True ($json.version -eq '3.2.3') "unexpected JSON version"
 Assert-True ($json.cpu.speedMhz -gt 0) "JSON has no Task Manager-style CPU speed"
 Assert-True ($json.cpu.cores -gt 0) "JSON has no cores"
 Assert-True ($json.processes.Count -gt 0) "JSON has no processes"

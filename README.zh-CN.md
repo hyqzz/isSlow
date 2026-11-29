@@ -42,11 +42,10 @@
 - [更新日志](#更新日志)
 - [License](#license)
 
-## 3.2.2 更新
+## 3.2.3 更新
 
-- 删除宽屏 CPU 行尾部看起来像噪声的 `. : - = + * # @` 火花线。
-- 进程范围 `1-x/y` 固定右对齐在按键帮助第 1 行；按键放不下时自动换行。
-- 指标对齐任务管理器：CPU 时间使用率、Task Manager Speed、WDDM GPU/显存、最忙引擎进程 GPU%、进程工作集。
+- 中间汇总区主值列统一右对齐。
+- 附加信息的首个字段（`Max` / 显存频率 / 内存规格）按同列最宽值右对齐；温度与功耗间距不变。
 - 完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
@@ -198,7 +197,7 @@ isslow -Json | ConvertFrom-Json
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.2.2",
+  "version": "3.2.3",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",

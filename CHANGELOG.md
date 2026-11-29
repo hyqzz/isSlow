@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.2.3 - 2026-11-29
+
+- Summary primary values are right-aligned for every row
+  (CPU/GPU/VRAM/MEM/COMMIT).
+- The first summary extra field (`Max` clock, memory clock or RAM spec) is
+  right-aligned to the widest value in its column; temperature and power
+  spacing is unchanged.
+- No metric, process-table or narrow-layout changes.
+
 ## v3.2.2 - 2026-11-28
 
 - Removed the wide-screen CPU sparkline that appeared as stray

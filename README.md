@@ -40,11 +40,10 @@ If isSlow saves you time, a Star helps other Windows users find it.
 - [Changelog](#changelog)
 - [License](#license)
 
-## What's new in 3.2.2
+## What's new in 3.2.3
 
-- Removed the wide-screen CPU sparkline that looked like stray `. : - = + * # @` characters after the temperature.
-- Process range (`1-x/y`) is now right-aligned on footer line 1; key help wraps when needed.
-- Task Manager-aligned metrics: CPU time usage, Task Manager Speed, WDDM GPU/VRAM, busiest-engine process GPU%, and total process working set.
+- Summary primary values are right-aligned for every row.
+- The first extra summary field (`Max` clock, memory clock or RAM spec) is right-aligned to its column; temperature and power spacing is unchanged.
 - See [CHANGELOG.md](CHANGELOG.md) for the full history.
 
 ---
@@ -196,7 +195,7 @@ Excerpt:
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.2.2",
+  "version": "3.2.3",
   "timestamp": "2026-11-28T12:38:01.4633924+08:00",
   "cpu": {
     "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
