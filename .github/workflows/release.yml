@@ -63,7 +63,7 @@ jobs:
           if (-not $body) { $body = "Release $tag." }
           $zipName = Split-Path $env:ZIP -Leaf
           $hash = (Get-FileHash $env:ZIP -Algorithm SHA256).Hash.ToLower()
-          $body += @"
+          $tail = @'
 
           ### Install
 
@@ -75,8 +75,9 @@ jobs:
 
           ### Checksum
 
-          `${zipName}` SHA256: `$hash`
-          "@
+          `{0}` SHA256: `{1}`
+          '@
+          $body += ($tail -f $zipName, $hash)
           $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           Set-Content -Path $notes -Value $body -Encoding UTF8
           "NOTES=$notes" | Out-File -FilePath $env:GITHUB_ENV -Append
