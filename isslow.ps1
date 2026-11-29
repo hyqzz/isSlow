@@ -1780,12 +1780,28 @@ function Build-Frame {
             @{ L = 'MEM';    P = $memPct; V = $memV;  X = $memX },
             @{ L = 'COMMIT'; P = $cPct;   V = $comV;  X = $comX }
         )
+        # 附加列首个字段（Max / 显存频率 / 内存规格）右对齐；其余附加字段保持原间距。
+        $xFirstW = 0
+        foreach ($row in $sumRows) {
+            $s = [string]$row.X
+            if ($s -eq '') { continue }
+            $dw = Get-DisplayWidth (@($s -split '  ', 2)[0])
+            if ($dw -gt $xFirstW) { $xFirstW = $dw }
+        }
         foreach ($row in $sumRows) {
             $vText = Pad-Left $row.V $valW
             $bar = if ($row.P -eq $null) { ' ' * $sumBarW } else { New-Bar $row.P $sumBarW }
             $pct = if ($row.P -eq $null) { '  --' } else { '{0,3:0}%' -f [Math]::Round($row.P) }
+            $xText = [string]$row.X
+            if ($xText) {
+                $xParts = @($xText -split '  ', 2)
+                $xCandidate = Pad-Left $xParts[0] $xFirstW
+                if ($xParts.Count -gt 1) { $xCandidate += '  ' + $xParts[1] }
+                $xProbe = ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' + $vText + '  ' + $xCandidate
+                if ((Get-DisplayWidth $xProbe) -le $w) { $xText = $xCandidate }
+            }
             $line = ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' +
-                    $vText + '  ' + $row.X
+                    $vText + '  ' + $xText
             if ($row.X -and (Get-DisplayWidth $line) -gt $w) {
                 $shortX = ''
                 if ($row.L -eq 'CPU') { $shortX = $tempStr }
