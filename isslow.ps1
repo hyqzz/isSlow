@@ -1781,7 +1781,7 @@ function Build-Frame {
             @{ L = 'COMMIT'; P = $cPct;   V = $comV;  X = $comX }
         )
         foreach ($row in $sumRows) {
-            $vText = Pad-Right $row.V $valW
+            $vText = Pad-Left $row.V $valW
             $bar = if ($row.P -eq $null) { ' ' * $sumBarW } else { New-Bar $row.P $sumBarW }
             $pct = if ($row.P -eq $null) { '  --' } else { '{0,3:0}%' -f [Math]::Round($row.P) }
             $line = ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' +
