@@ -108,6 +108,8 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/hyqzz/isSlow/main/install.sh | sh
           ```
 
+          Homebrew (Linux): `brew install hyqzz/tap/isslow`.
+
           Scoop: `scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket` then `scoop install isslow`.
 
           ### Checksum
