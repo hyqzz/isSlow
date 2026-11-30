@@ -63,3 +63,41 @@ jobs:
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
           $r = Invoke-ScriptAnalyzer -Path .\isslow.ps1 -Severity Error
           if ($r) { $r | Format-Table -AutoSize | Out-String | Write-Host; exit 1 }
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse and tests (PowerShell 7)
+        shell: pwsh
+        run: |
+          $t = $null; $e = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/isslow.ps1", [ref]$t, [ref]$e) | Out-Null
+          if ($e.Count) { $e | ForEach-Object { Write-Error $_.Message }; exit 1 }
+          .\tests\isslow.Tests.ps1
+
+      - name: Smoke test (one frame)
+        shell: pwsh
+        run: |
+          & ./isslow -Version
+          $o = & ./isslow -Once -Cols 100 -Rows 24 -NoGpu
+          if (-not $o -or $o.Count -lt 10) { throw 'unexpected output' }
+          $text = $o -join "`n"
+          if ($text -notmatch 'SORT\[') { throw 'footer missing' }
+          if ($text -notmatch 'NAME\s+PID\s+PRIO') { throw 'process header missing' }
+          $json = & ./isslow -Json -NoGpu | ConvertFrom-Json
+          if ($json.platform -ne 'linux') { throw "unexpected platform: $($json.platform)" }
+
+      - name: Installer (temp dirs, no PATH change)
+        shell: bash
+        run: |
+          set -e
+          app="$RUNNER_TEMP/isslow-app"
+          bin="$RUNNER_TEMP/isslow-bin"
+          ./install.sh --install-dir "$app" --bin-dir "$bin" --no-path
+          "$bin/isslow" -Version
+          "$bin/isslow" -Once -Cols 80 -Rows 20 -NoGpu >/dev/null
+          ./uninstall.sh --install-dir "$app" --bin-dir "$bin"
+          test ! -e "$app"
+          test ! -e "$bin/isslow"

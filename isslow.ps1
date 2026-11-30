@@ -95,17 +95,56 @@ param(
     [switch]$Profile,
     [switch]$Json,
     [switch]$Version,
+    [switch]$NoGpu,
     [switch]$Help
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '3.2.3'
+$script:AppVersion = '3.3.0'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
-$script:LogFile = Join-Path $env:LOCALAPPDATA 'isslow\isslow.log'
+
+# 平台识别。Windows PowerShell 5.1 没有 $IsWindows，用 $env:OS 最稳。
+$script:OnWindows = ($env:OS -eq 'Windows_NT')
+$script:OnLinux = (-not $script:OnWindows) -and (Test-Path '/proc/stat')
+$script:OnMac = (-not $script:OnWindows) -and (-not $script:OnLinux)
+# 仅用于测试/移植验证：允许把 DRM sysfs / proc 根指向假目录。
+$script:DrmRoot = if ($env:ISSLLOW_DRM_ROOT) { $env:ISSLLOW_DRM_ROOT } else { '/sys/class/drm' }
+$script:ProcRoot = if ($env:ISSLLOW_PROC_ROOT) { $env:ISSLLOW_PROC_ROOT } else { '/proc' }
+
+function Get-PlatformDataDir {
+    if ($script:OnWindows) {
+        $base = $env:LOCALAPPDATA
+        if ([string]::IsNullOrWhiteSpace($base)) { $base = Join-Path $HOME 'AppData\Local' }
+    } else {
+        $base = $env:XDG_STATE_HOME
+        if ([string]::IsNullOrWhiteSpace($base)) { $base = Join-Path $HOME '.local/state' }
+    }
+    return (Join-Path $base 'isslow')
+}
+
+function Get-PlatformCacheDir {
+    if ($script:OnWindows) {
+        $base = $env:LOCALAPPDATA
+        if ([string]::IsNullOrWhiteSpace($base)) { $base = Join-Path $HOME 'AppData\Local' }
+    } else {
+        $base = $env:XDG_CACHE_HOME
+        if ([string]::IsNullOrWhiteSpace($base)) { $base = Join-Path $HOME '.cache' }
+    }
+    return (Join-Path $base 'isslow')
+}
+
+function Get-PlatformTempDir { return [System.IO.Path]::GetTempPath() }
+
+$script:LogFile = Join-Path (Get-PlatformDataDir) 'isslow.log'
 
 if ($Version) {
     Write-Output ('isSlow ' + $script:AppVersion)
+    return
+}
+
+if ($script:OnMac) {
+    Write-Error 'isSlow currently supports Windows and Linux only.'
     return
 }
 
@@ -121,7 +160,7 @@ function Write-Diag([string]$msg) {
 if ($Help) {
     [Console]::Out.WriteLine(@"
 
-isSlow - Windows system monitor (read-only)
+isSlow - Windows/Linux system monitor (read-only)
 
 Usage:
   isslow [options]
@@ -141,13 +180,13 @@ Options:
   -ForceClear         force clear-screen rendering mode
   -Json               print one snapshot as JSON and exit
   -Version            print version and exit
-  -Log                write size/environment diagnostics to %LOCALAPPDATA%\isslow\isslow.log
-  -NoLhm              skip LibreHardwareMonitor probe
-  -ECoreBaseMHz <m>   E-core base clock, default 0.75 x P-core base
+  -Log                write size/environment diagnostics to $script:LogFile
+  -NoLhm              skip LibreHardwareMonitor probe (Windows)
+  -ECoreBaseMHz <m>   E-core base clock, default 0.75 x P-core base (Windows)
   -NoHybrid           treat all cores as P-cores
   -NoVt               disable the alternate screen (VT 1049)
   -ForceInteractive   attempt live mode when output is redirected
-  -Profile            write %TEMP%\isslow-profile.json on live exit
+  -Profile            write isslow-profile.json to the temp dir on live exit
 
 Keys:
   q / Esc             quit              Space      pause/resume
@@ -158,20 +197,23 @@ Keys:
 Layout: title -> blank -> cores (column-major) -> CPU/GPU/VRAM/MEM/COMMIT -> processes -> separator -> footer
 Notes:
   * CPU% uses CPU time / (elapsed x logical processors), matching Windows 11
-    24H2+ Task Manager; older builds used Processor Utility.
-  * Summary CPU speed = _Total Processor Performance x base (Task Manager
-    Speed); per-core frequencies are separate. P labels are logical threads;
-    counts vary by CPU topology (this machine: 8P+8E, P0-P15 and E0-E7).
-    E-core estimates use ~.
+    24H2+ Task Manager; Linux uses the same formula over /proc/stat.
+  * Summary CPU speed uses the Task Manager formula on Windows and the mean
+    current core frequency on Linux; per-core frequencies are separate.
+    P labels are logical threads; counts vary by CPU topology. E-core
+    estimates use ~.
   * The process range (for example 1-10/410) is right-aligned on footer
     line 1; key help wraps to the next lines when needed.
-  * Max turbo comes from cpu-turbo.json; unknown models show --.
-  * The first frame/one-shot primes PDH for 1 s; live sampling reuses at least a
-    250 ms window even with a smaller -Interval.
-  * CPU temperature from the ACPI zone is marked ACPI.
-  * Process MEM is the working set (private + shared), not Task Manager's
-    default private working set; process GPU% is the busiest WDDM engine.
-  * Summary GPU utilization/VRAM use WDDM; clocks/temps/power use nvidia-smi.
+  * Max turbo comes from the CPU/OS frequency tables, with cpu-turbo.json as
+    a fallback; unknown models show --.
+  * The first frame/one-shot primes counters for about 1 s; live sampling
+    reuses at least a 250 ms window even with a smaller -Interval.
+  * Temperature sources that are not package sensors are labelled.
+  * Process MEM is the working set / resident set (private + shared), not
+    Task Manager's default private working set; process GPU% is the busiest
+    engine.
+  * GPU utilization/VRAM use WDDM on Windows and DRM/nvidia-smi on Linux;
+    clocks/temps/power use nvidia-smi or the driver hwmon/sysfs files.
   * Narrow terminals drop MEM/PRIO/GPU/VRAM table columns; NAME/PID/CPU% stay.
 
 "@)
@@ -180,7 +222,9 @@ Notes:
 
 # ======================================================================
 #  1. 原生接口（PDH / GlobalMemoryStatusEx / CPU 拓扑 / 控制台 VT）
+#     仅 Windows；Linux 使用 /proc + sysfs + ANSI。
 # ======================================================================
+if ($script:OnWindows) {
 $script:NativeSource = @'
 using System;
 using System.Collections.Generic;
@@ -504,6 +548,7 @@ if (-not ('SysMonOut' -as [type])) {
         }
     }
 }
+}
 
 # ======================================================================
 #  2. 终端能力、颜色与字符集
@@ -522,28 +567,97 @@ if ($ForceInteractive) { $script:IsRedirected = $false; $script:RealOutRedirecte
 $script:UseAnsi = $false
 $script:GlyphSet = 'ascii'
 
-# 是否具备可直接读写的真实控制台缓冲区
-$script:CanRedraw = $false
-if (-not $script:RealOutRedirected) {
-    $cw = 0; $ch = 0
-    try {
-        if ([SysMonOut]::Info([ref]$cw, [ref]$ch)) { $script:CanRedraw = $true }
-    } catch {
-        $script:CanRedraw = $false
+# --- 控制台抽象：Windows 直写屏幕缓冲区；Linux 使用 ANSI ---
+$script:EscS = [string]$script:E
+
+function Get-ConsoleInfoRaw {
+    $w = 0; $h = 0
+    if ($script:OnWindows) {
+        try { if ([SysMonOut]::Info([ref]$w, [ref]$h)) { return @{ W = $w; H = $h } } } catch { }
+    } else {
+        try { $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch { }
+        if ($w -le 0) { $w = [int]$env:COLUMNS }
+        if ($h -le 0) { $h = [int]$env:LINES }
+    }
+    return @{ W = $w; H = $h }
+}
+
+function Get-ConsoleDetail {
+    if ($script:OnWindows) {
+        try { return [SysMonOut]::Detail() } catch { return 'info-fail' }
+    }
+    $c = Get-ConsoleInfoRaw
+    return ('console={0}x{1} term={2}' -f $c.W, $c.H, $env:TERM)
+}
+
+function Write-Ansi([string]$Text) {
+    try { [Console]::Out.Write($Text); [Console]::Out.Flush() } catch { }
+}
+
+function Set-ConsoleCursor([bool]$Visible) {
+    if ($script:OnWindows) {
+        try { [SysMonOut]::Cursor($Visible) } catch { }
+        return
+    }
+    $seq = if ($Visible) { '[?25h' } else { '[?25l' }
+    Write-Ansi ($script:EscS + $seq)
+}
+
+function Clear-ConsoleScreen {
+    if ($script:OnWindows) { try { [Console]::Clear() } catch { } }
+    else { Write-Ansi ($script:EscS + '[2J' + $script:EscS + '[H') }
+}
+
+function Move-ConsoleTo([int]$X, [int]$Y) {
+    if ($script:OnWindows) {
+        try { [SysMonOut]::MoveTo($X, $Y) } catch { }
+    } else {
+        Write-Ansi ($script:EscS + '[' + ($Y + 1) + ';' + ($X + 1) + 'H')
     }
 }
 
-# 备用屏幕能力：优先用 Win32 打开 VT 模式；ConPTY/SSH 下 GetConsoleMode 可能
-# 拿不到控制台句柄，此时按 TERM 判断（xterm/screen/tmux 等均支持 1049）。
+function Enter-ConsoleAltScreen {
+    if ($script:OnWindows) {
+        try { return [SysMonOut]::AltScreen($true) } catch { return $false }
+    }
+    Write-Ansi ($script:EscS + '[?1049h' + $script:EscS + '[2J' + $script:EscS + '[H')
+    return $true
+}
+
+function Exit-ConsoleAltScreen {
+    if ($script:OnWindows) {
+        try { return [SysMonOut]::AltScreen($false) } catch { return $false }
+    }
+    Write-Ansi ($script:EscS + '[?1049l')
+    return $true
+}
+
+$script:CanRedraw = $false
+if (-not $script:RealOutRedirected) {
+    $ci = Get-ConsoleInfoRaw
+    if ($ci.W -gt 0 -and $ci.H -gt 0) { $script:CanRedraw = $true }
+    elseif (-not $script:OnWindows -and $env:TERM -and $env:TERM -ne 'dumb') {
+        # 某些 PTY/SSH 客户端在首次查询时返回 0x0；只要不是重定向就按终端处理。
+        $script:CanRedraw = $true
+    }
+}
+
+# 备用屏幕能力：Windows 优先 Win32 VT；Linux 终端默认支持 ANSI 1049。
 $script:VtCapable = $false
 if ($script:CanRedraw) {
-    try { $script:VtCapable = [SysMonOut]::EnableVt() } catch { $script:VtCapable = $false }
-    if (-not $script:VtCapable) {
+    if ($script:OnWindows) {
+        try { $script:VtCapable = [SysMonOut]::EnableVt() } catch { $script:VtCapable = $false }
+        if (-not $script:VtCapable) {
+            $termName = ''
+            try { $termName = [string]$env:TERM } catch { }
+            if ($env:WT_SESSION -or $termName -match '^(xterm|screen|tmux|vt100|vt220|ansi|linux|rxvt|alacritty|kitty|wezterm)') {
+                $script:VtCapable = $true
+            }
+        }
+    } else {
         $termName = ''
         try { $termName = [string]$env:TERM } catch { }
-        if ($env:WT_SESSION -or $termName -match '^(xterm|screen|tmux|vt100|vt220|ansi|linux|rxvt|alacritty|kitty|wezterm)') {
-            $script:VtCapable = $true
-        }
+        if ($termName -ne 'dumb') { $script:VtCapable = $true }
     }
 }
 if ($NoVt) { $script:VtCapable = $false }
@@ -595,11 +709,8 @@ function Get-TempColor([double]$v) {
 function Get-ConsoleSize {
     $w = 0; $h = 0
     if (-not $script:RealOutRedirected) {
-        try {
-            if (-not [SysMonOut]::Info([ref]$w, [ref]$h)) { $w = 0; $h = 0 }
-        } catch {
-            $w = 0; $h = 0
-        }
+        $ci = Get-ConsoleInfoRaw
+        $w = $ci.W; $h = $ci.H
     }
     if ($w -le 0) { $w = 100 }
     if ($h -le 0) { $h = 40 }
@@ -687,7 +798,59 @@ function Get-AcpiTemp {
     }
 }
 
+function Get-LinuxTemperature {
+    $best = $null
+    $source = 'N/A'
+    try {
+        $vals = @()
+        foreach ($d in [IO.Directory]::GetDirectories('/sys/class/hwmon', 'hwmon*')) {
+            $name = ''
+            try { $name = [IO.File]::ReadAllText((Join-Path $d 'name')).Trim() } catch { }
+            foreach ($f in [IO.Directory]::GetFiles($d, 'temp*_input')) {
+                try {
+                    $v = [double]([IO.File]::ReadAllText($f).Trim()) / 1000.0
+                    if ($v -gt -40.0 -and $v -lt 150.0) {
+                        $label = ''
+                        $lf = $f -replace '_input$', '_label'
+                        try { $label = [IO.File]::ReadAllText($lf).Trim() } catch { }
+                        $vals += [pscustomobject]@{ V = $v; Name = $name; Label = $label }
+                    }
+                } catch { }
+            }
+        }
+        if ($vals.Count -gt 0) {
+            $pkg = $vals | Where-Object { $_.Name -match 'coretemp|k10temp|zenpower' -and $_.Label -match 'Package|Tctl|Tdie' } | Select-Object -First 1
+            if (-not $pkg) { $pkg = $vals | Where-Object { $_.Label -match 'Package|Tctl|Tdie' } | Select-Object -First 1 }
+            if ($pkg) { $best = $pkg.V }
+            else { $best = [double](($vals | Measure-Object -Property V -Maximum).Maximum) }
+            $source = 'hwmon'
+        }
+    } catch { }
+    if ($best -eq $null) {
+        try {
+            $vals = @()
+            foreach ($z in [IO.Directory]::GetDirectories('/sys/class/thermal', 'thermal_zone*')) {
+                try {
+                    $v = [double]([IO.File]::ReadAllText((Join-Path $z 'temp')).Trim()) / 1000.0
+                    if ($v -gt -40.0 -and $v -lt 150.0) { $vals += $v }
+                } catch { }
+            }
+            if ($vals.Count -gt 0) {
+                $best = [double](($vals | Measure-Object -Maximum).Maximum)
+                $source = 'thermal'
+            }
+        } catch { }
+    }
+    return @{ Value = $best; Source = $source }
+}
+
 function Update-Temperature {
+    if (-not $script:OnWindows) {
+        $t = Get-LinuxTemperature
+        $script:Temp = $t.Value
+        $script:TempSource = $t.Source
+        return
+    }
     $v = $null
     if ($script:Lhm) {
         $v = Get-LhmTemp $script:Lhm
@@ -736,7 +899,303 @@ function Reset-Gpu {
     }
 }
 
+# ----------------------------------------------------------------------
+#  Linux GPU：NVIDIA（nvidia-smi）/ AMD、Intel（sysfs + fdinfo）
+# ----------------------------------------------------------------------
+function Invoke-ShortProcess {
+    param([string]$File, [string]$Arguments, [int]$TimeoutMs = 2000)
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $File
+        $psi.Arguments = $Arguments
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        if (-not $p.WaitForExit($TimeoutMs)) {
+            try { $p.Kill(); $p.WaitForExit(500) } catch { }
+            try { $p.Dispose() } catch { }
+            return $null
+        }
+        $out = $p.StandardOutput.ReadToEnd()
+        try { [void]$p.StandardError.ReadToEnd() } catch { }
+        $p.Dispose()
+        return $out
+    } catch { return $null }
+}
+
+function Get-LinuxGpuCard {
+    $best = $null
+    $bestVram = -1L
+    try {
+        foreach ($c in [IO.Directory]::GetDirectories($script:DrmRoot, 'card*')) {
+            if ([IO.Path]::GetFileName($c) -notmatch '^card[0-9]+$') { continue }
+            $dev = Join-Path $c 'device'
+            if (-not (Test-Path (Join-Path $dev 'vendor'))) { continue }
+            $vendor = ''
+            try { $vendor = ([IO.File]::ReadAllText((Join-Path $dev 'vendor')).Trim()).ToLowerInvariant() } catch { }
+            if ($vendor -ne '0x1002' -and $vendor -ne '0x8086') { continue }
+            $vram = 0L
+            try { $vram = [long]([IO.File]::ReadAllText((Join-Path $dev 'mem_info_vram_total')).Trim()) } catch { }
+            $kind = if ($vendor -eq '0x1002') { 'amd' } else { 'intel' }
+            if ($vram -gt $bestVram) { $bestVram = $vram; $best = @{ Kind = $kind; Dev = (Resolve-Path $dev).Path } }
+        }
+    } catch { }
+    return $best
+}
+
+function Get-LinuxGpuName([string]$Dev) {
+    try {
+        $slot = Split-Path -Leaf $Dev
+        $lspci = Get-Command lspci -ErrorAction SilentlyContinue
+        if ($lspci) {
+            $out = Invoke-ShortProcess $lspci.Source ('-s ' + $slot) 1500
+            if ($out) {
+                $line = @($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)[0]
+                if ($line -match ':\s+(.+)$') {
+                    $name = $matches[1].Trim()
+                    $name = $name -replace '^\[AMD/ATI\]\s*', ''
+                    return $name
+                }
+            }
+        }
+    } catch { }
+    return ''
+}
+
+function Read-LinuxSysfsNumber([string]$Path) {
+    try {
+        if (Test-Path $Path) { return [double]([IO.File]::ReadAllText($Path).Trim()) }
+    } catch { }
+    return $null
+}
+
+function Read-LinuxDpmClock([string]$Path) {
+    # pp_dpm_* 输出形如 "0: 500Mhz\n1: 2100Mhz *"；返回当前值与最大值（MHz）。
+    try {
+        if (-not (Test-Path $Path)) { return @{ Cur = $null; Max = $null } }
+        $cur = $null; $max = $null
+        foreach ($line in [IO.File]::ReadAllLines($Path)) {
+            if ($line -match '([0-9]+)\s*Mhz') {
+                $v = [double]$matches[1]
+                if ($max -eq $null -or $v -gt $max) { $max = $v }
+                if ($line -match '\*\s*$') { $cur = $v }
+            }
+        }
+        return @{ Cur = $cur; Max = $max }
+    } catch { return @{ Cur = $null; Max = $null } }
+}
+
+function Read-LinuxGpuHwmon([string]$Dev) {
+    $temp = $null; $power = $null
+    try {
+        foreach ($h in [IO.Directory]::GetDirectories((Join-Path $Dev 'hwmon'), 'hwmon*')) {
+            foreach ($f in [IO.Directory]::GetFiles($h, 'temp*_input')) {
+                try {
+                    $v = [double]([IO.File]::ReadAllText($f).Trim()) / 1000.0
+                    if ($v -gt -40 -and $v -lt 150 -and ($temp -eq $null -or $v -gt $temp)) { $temp = $v }
+                } catch { }
+            }
+            $pf = Join-Path $h 'power1_average'
+            if (Test-Path $pf) {
+                try { $power = [double]([IO.File]::ReadAllText($pf).Trim()) / 1000000.0 } catch { }
+            }
+        }
+    } catch { }
+    return @{ Temp = $temp; Power = $power }
+}
+
+function Read-LinuxDrmUsage {
+    $now = Get-Date
+    $first = ($script:DrmAt -eq [datetime]::MinValue)
+    $elapsed = if ($first) { 0.0 } else { ($now - $script:DrmAt).TotalSeconds }
+    if ($elapsed -le 0) { $elapsed = 0.0 }
+    $prev = $script:DrmPrev
+    $cur = @{}
+    $gpu = @{}
+    $vram = @{}
+    $agg = @{}
+    $clients = @{}
+    try {
+        foreach ($pd in [IO.Directory]::GetDirectories($script:ProcRoot)) {
+            $pidName = Split-Path -Leaf $pd
+            if ($pidName -notmatch '^[0-9]+$') { continue }
+            $procId = [int]$pidName
+            $fdDir = Join-Path $pd 'fdinfo'
+            if (-not [IO.Directory]::Exists($fdDir)) { continue }
+            try { $files = [IO.Directory]::GetFiles($fdDir) } catch { continue }
+            foreach ($f in $files) {
+                $text = ''
+                try { $text = [IO.File]::ReadAllText($f) } catch { continue }
+                if ($text -notmatch 'drm-engine-') { continue }
+                $pdev = ''; $client = ''
+                foreach ($line in ($text -split "`n")) {
+                    if ($line -match '^drm-pdev:\s*(\S+)') { $pdev = $matches[1] }
+                    elseif ($line -match '^drm-client-id:\s*(\S+)') { $client = $matches[1] }
+                }
+                $ckey = "$procId|$pdev|$client"
+                if ($clients.ContainsKey($ckey)) { continue }
+                $clients[$ckey] = $true
+                $clientVram = 0L
+                foreach ($line in ($text -split "`n")) {
+                    if ($line -match '^drm-engine-([^:]+):\s*([0-9]+)\s*ns') {
+                        $eng = $matches[1]; $v = [long]$matches[2]
+                        $key = "$procId|$pdev|$client|$eng"
+                        $cur[$key] = $v
+                        $d = if ($prev.ContainsKey($key)) { [long]$v - [long]$prev[$key] } else { 0L }
+                        if ($d -lt 0) { $d = 0L }
+                        $akey = "$pdev|$eng"
+                        if (-not $agg.ContainsKey($akey)) { $agg[$akey] = 0L }
+                        $agg[$akey] += $d
+                        $ukey = "$procId|$eng"
+                        if (-not $gpu.ContainsKey($ukey)) { $gpu[$ukey] = 0L }
+                        $gpu[$ukey] += $d
+                    } elseif ($line -match '^drm-memory-vram:\s*([0-9]+)\s*KiB') {
+                        $clientVram += [long]$matches[1] * 1024
+                    } elseif ($line -match '^drm-resident-([^:]+):\s*([0-9]+)(?:\s*(KiB|MiB))?') {
+                        $region = $matches[1]; $amt = [long]$matches[2]; $unit = $matches[3]
+                        if ($region -match 'local|vram') {
+                            if ($unit -eq 'KiB') { $amt *= 1024 } elseif ($unit -eq 'MiB') { $amt *= 1048576 }
+                            $clientVram += $amt
+                        }
+                    }
+                }
+                if ($clientVram -gt 0) {
+                    if (-not $vram.ContainsKey($procId)) { $vram[$procId] = 0L }
+                    $vram[$procId] += $clientVram
+                }
+            }
+        }
+    } catch { }
+    $gpuPct = @{}
+    if ($elapsed -gt 0) {
+        foreach ($k in $gpu.Keys) {
+            $procPid = [int]($k -split '\|')[0]
+            $v = [double]$gpu[$k] / ($elapsed * 1000000000.0) * 100.0
+            if ($v -gt 100) { $v = 100 }
+            if (-not $gpuPct.ContainsKey($procPid) -or $v -gt $gpuPct[$procPid]) { $gpuPct[$procPid] = $v }
+        }
+    }
+    $aggPct = $null
+    if ($elapsed -gt 0) {
+        foreach ($k in $agg.Keys) {
+            $v = [double]$agg[$k] / ($elapsed * 1000000000.0) * 100.0
+            if ($v -gt 100) { $v = 100 }
+            if ($aggPct -eq $null -or $v -gt $aggPct) { $aggPct = $v }
+        }
+    }
+    $script:DrmPrev = $cur
+    $script:DrmAt = $now
+    $script:GpuProc = $gpuPct
+    $script:VramProc = $vram
+    return $aggPct
+}
+
+function Update-LinuxNvidiaGpu {
+    $line = Get-NvSmiLine
+    if (-not $line) { Reset-Gpu; return }
+    $f = $line -split ','
+    if ($f.Count -lt 10) { Reset-Gpu; return }
+    $g = $script:Gpu
+    $g.Name = $f[0].Trim()
+    $g.Util = ConvertTo-Num $f[1]
+    $g.Temp = ConvertTo-Num $f[2]
+    $g.Clk = ConvertTo-Num $f[3]
+    $g.MemClk = ConvertTo-Num $f[4]
+    $g.MemUsed = ConvertTo-Num $f[5]
+    $g.MemTotal = ConvertTo-Num $f[6]
+    $g.Power = ConvertTo-Num $f[7]
+    $g.MaxClk = ConvertTo-Num $f[8]
+    $g.MaxMemClk = ConvertTo-Num $f[9]
+    $g.Active = $true
+
+    $now = Get-Date
+    if (($now - $script:GpuProcAt).TotalSeconds -lt 2) { return }
+    $script:GpuProcAt = $now
+    $gpu = @{}
+    $vram = @{}
+    $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 3500
+    if ($out) {
+        foreach ($l in ($out -split "`r?`n")) {
+            if ($l -match '^\s*#') { continue }
+            $cols = @($l -split '\s+' | Where-Object { $_ -ne '' })
+            if ($cols.Count -lt 6) { continue }
+            $procPid = 0
+            if (-not [int]::TryParse($cols[1], [ref]$procPid)) { continue }
+            if ($procPid -le 0) { continue }
+            $best = 0.0
+            foreach ($idx in 3, 4, 5, 6) {
+                if ($idx -lt $cols.Count) {
+                    $v = ConvertTo-Num $cols[$idx]
+                    if ($v -ne $null -and $v -gt $best) { $best = [double]$v }
+                }
+            }
+            $gpu[$procPid] = [Math]::Min(100.0, $best)
+        }
+    }
+    $out = Invoke-ShortProcess $script:NvSmi '--query-compute-apps=pid,used_memory --format=csv,noheader,nounits' 2000
+    if ($out) {
+        foreach ($l in ($out -split "`r?`n")) {
+            $cols = @($l -split ',' | ForEach-Object { $_.Trim() })
+            if ($cols.Count -lt 2) { continue }
+            $procPid = 0
+            if ([int]::TryParse($cols[0], [ref]$procPid) -and $procPid -gt 0) {
+                $mb = ConvertTo-Num $cols[1]
+                if ($mb -ne $null) { $vram[$procPid] = [double]$mb * 1MB }
+            }
+        }
+    }
+    $script:GpuProc = $gpu
+    $script:VramProc = $vram
+}
+
+function Update-LinuxSysfsGpu {
+    $dev = $script:GpuSysfs
+    if (-not $dev -or -not (Test-Path $dev)) { Reset-Gpu; return }
+    $g = $script:Gpu
+    $g.Name = Get-LinuxGpuName $dev
+    if (-not $g.Name) { $g.Name = if ($script:GpuKind -eq 'amd') { 'AMD GPU' } else { 'Intel GPU' } }
+    $vramUsed = $null; $vramTotal = $null
+    try { $vramUsed = [double]([IO.File]::ReadAllText((Join-Path $dev 'mem_info_vram_used')).Trim()) / 1MB } catch { }
+    try { $vramTotal = [double]([IO.File]::ReadAllText((Join-Path $dev 'mem_info_vram_total')).Trim()) / 1MB } catch { }
+    $g.MemUsed = $vramUsed
+    $g.MemTotal = $vramTotal
+    $hw = Read-LinuxGpuHwmon $dev
+    $g.Temp = $hw.Temp
+    $g.Power = $hw.Power
+    $util = $null
+    if ($script:GpuKind -eq 'amd') {
+        $util = Read-LinuxSysfsNumber (Join-Path $dev 'gpu_busy_percent')
+        $sclk = Read-LinuxDpmClock (Join-Path $dev 'pp_dpm_sclk')
+        $mclk = Read-LinuxDpmClock (Join-Path $dev 'pp_dpm_mclk')
+        $g.Clk = $sclk.Cur; $g.MaxClk = $sclk.Max
+        $g.MemClk = $mclk.Cur; $g.MaxMemClk = $mclk.Max
+    } else {
+        $g.Clk = Read-LinuxSysfsNumber (Join-Path $dev 'gt_cur_freq_mhz')
+        $g.MaxClk = Read-LinuxSysfsNumber (Join-Path $dev 'gt_max_freq_mhz')
+        if ($g.MaxClk -eq $null) { $g.MaxClk = Read-LinuxSysfsNumber (Join-Path $dev 'gt_boost_freq_mhz') }
+        $g.MemClk = $null; $g.MaxMemClk = $null
+    }
+    $now = Get-Date
+    if (($now - $script:GpuProcAt).TotalSeconds -ge 1) {
+        $script:GpuProcAt = $now
+        $agg = Read-LinuxDrmUsage
+        if ($util -eq $null -and $agg -ne $null) { $util = $agg }
+    }
+    $g.Util = $util
+    $g.Active = $true
+}
+
+function Update-LinuxGpu {
+    if ($NoGpu -or $script:GpuKind -eq 'none') { Reset-Gpu; return }
+    if ($script:GpuKind -eq 'nvidia') { Update-LinuxNvidiaGpu }
+    else { Update-LinuxSysfsGpu }
+}
+
 function Update-Gpu {
+    if ($NoGpu) { Reset-Gpu; return }
+    if (-not $script:OnWindows) { Update-LinuxGpu; return }
     if (-not $script:NvSmi) { return }
     try {
         $line = Get-NvSmiLine
@@ -810,25 +1269,351 @@ function ConvertTo-Num([string]$s) {
     return $null
 }
 
+# ----------------------------------------------------------------------
+#  Linux 平台初始化与采集辅助
+# ----------------------------------------------------------------------
+function Read-LinuxCpuStat {
+    $map = @{}
+    try {
+        foreach ($line in [IO.File]::ReadAllLines((Join-Path $script:ProcRoot 'stat'))) {
+            if ($line -match '^cpu(\d*)\s+(.+)$') {
+                $key = if ($matches[1] -eq '') { 'total' } else { 'cpu' + $matches[1] }
+                $map[$key] = @($matches[2].Trim() -split '\s+' | ForEach-Object { [double]$_ })
+            }
+        }
+    } catch { }
+    return $map
+}
+
+function Get-LinuxCpuBusy($vals) {
+    if (-not $vals -or $vals.Count -lt 4) { return @{ Busy = 0.0; Total = 0.0 } }
+    $total = 0.0
+    foreach ($v in $vals) { $total += [double]$v }
+    $idle = [double]$vals[3]
+    $iowait = if ($vals.Count -gt 4) { [double]$vals[4] } else { 0.0 }
+    return @{ Busy = $total - $idle - $iowait; Total = $total }
+}
+
+function Read-LinuxCpuInfo {
+    $info = @{ Name = 'Unknown CPU'; Threads = 0; Cores = 0; BaseMhz = 0.0; MaxMhz = 0.0 }
+    try {
+        $text = [IO.File]::ReadAllText((Join-Path $script:ProcRoot 'cpuinfo'))
+        $blocks = @($text -split "`r?`n`r?`n" | Where-Object { $_.Trim() })
+        $logical = 0
+        $coreKeys = @{}
+        $max = 0.0
+        foreach ($b in $blocks) {
+            if ($b -notmatch '(?m)^processor\s*:') { continue }
+            $logical++
+            if ($info.Name -eq 'Unknown CPU' -and $b -match '(?m)^model name\s*:\s*(.+)$') { $info.Name = $matches[1].Trim() }
+            $pkg = ''; $core = ''
+            if ($b -match '(?m)^physical id\s*:\s*(\d+)') { $pkg = $matches[1] }
+            if ($b -match '(?m)^core id\s*:\s*(\d+)') { $core = $matches[1] }
+            if ($pkg -ne '' -and $core -ne '') { $coreKeys["${pkg}:${core}"] = $true }
+            if ($b -match '(?m)^cpu MHz\s*:\s*([0-9.]+)') { $m = [double]$matches[1]; if ($m -gt $max) { $max = $m } }
+        }
+        $info.Threads = $logical
+        if ($coreKeys.Count -gt 0) { $info.Cores = $coreKeys.Count } else { $info.Cores = $logical }
+        $info.MaxMhz = $max
+    } catch { }
+    return $info
+}
+
+function Parse-LinuxCpuList([string]$Path) {
+    $set = @{}
+    try {
+        if (-not (Test-Path $Path)) { return $set }
+        foreach ($part in ([IO.File]::ReadAllText($Path).Trim() -split ',')) {
+            if ($part -match '^(\d+)-(\d+)$') {
+                for ($i = [int]$matches[1]; $i -le [int]$matches[2]; $i++) { $set[$i] = $true }
+            } elseif ($part -match '^(\d+)$') { $set[[int]$part] = $true }
+        }
+    } catch { }
+    return $set
+}
+
+function Read-LinuxCoreMhz([string]$CpuName) {
+    foreach ($f in 'scaling_cur_freq', 'cpuinfo_cur_freq') {
+        $p = "/sys/devices/system/cpu/$CpuName/cpufreq/$f"
+        try {
+            if (Test-Path $p) {
+                $v = [double]([IO.File]::ReadAllText($p).Trim()) / 1000.0
+                if ($v -gt 0) { return $v }
+            }
+        } catch { }
+    }
+    return $null
+}
+
+function Read-LinuxCpuMhzMap {
+    $map = @{}
+    try {
+        foreach ($b in @([IO.File]::ReadAllText((Join-Path $script:ProcRoot 'cpuinfo')) -split "`r?`n`r?`n" | Where-Object { $_.Trim() })) {
+            if ($b -match '(?m)^processor\s*:\s*(\d+)') {
+                $idx = [int]$matches[1]
+                if ($b -match '(?m)^cpu MHz\s*:\s*([0-9.]+)') { $map['cpu' + $idx] = [double]$matches[1] }
+            }
+        }
+    } catch { }
+    return $map
+}
+
+function Read-LinuxProcTicks {
+    $map = @{}
+    try {
+        foreach ($pd in [IO.Directory]::GetDirectories($script:ProcRoot)) {
+            $pidName = Split-Path -Leaf $pd
+            if ($pidName -notmatch '^[0-9]+$') { continue }
+            try {
+                $text = [IO.File]::ReadAllText((Join-Path $pd 'stat'))
+                $r = $text.LastIndexOf(')')
+                if ($r -lt 0) { continue }
+                $f = ($text.Substring($r + 2)) -split '\s+'
+                if ($f.Count -lt 20) { continue }
+                $ticks = [long]$f[11] + [long]$f[12]
+                $map["$pidName|$($f[19])"] = $ticks
+            } catch { }
+        }
+    } catch { }
+    return $map
+}
+
+function Read-LinuxRamInfo {
+    $res = @{ Type = ''; Speed = 0 }
+    try {
+        $uid = & id -u 2>$null
+        if ([string]$uid -ne '0') { return $res }
+        $dm = Get-Command dmidecode -ErrorAction SilentlyContinue
+        if (-not $dm) { return $res }
+        $out = Invoke-ShortProcess $dm.Source '-t 17' 3000
+        if (-not $out) { return $res }
+        $type = ''
+        $speed = 0
+        foreach ($line in ($out -split "`r?`n")) {
+            if ($line -match '^\s*Type:\s*(DDR\d?)') { if (-not $type) { $type = $matches[1] } }
+            elseif ($line -match '^\s*(Configured Memory Speed|Speed):\s*(\d+)\s*MT/s') {
+                $v = [int]$matches[2]
+                if ($v -gt $speed) { $speed = $v }
+            }
+        }
+        if ($type) { $res.Type = $type }
+        if ($speed -gt 0) { $res.Speed = $speed }
+    } catch { }
+    return $res
+}
+
+function Initialize-LinuxPlatformCpu {
+    $info = Read-LinuxCpuInfo
+    $script:CpuName = if ($info.Name) { $info.Name } else { 'Unknown CPU' }
+    $script:ThreadCount = if ($info.Threads -gt 0) { [int]$info.Threads } else { [Environment]::ProcessorCount }
+    $script:CoreCount = if ($info.Cores -gt 0) { [int]$info.Cores } else { $script:ThreadCount }
+    $base = $null
+    try { $base = [double]([IO.File]::ReadAllText('/sys/devices/system/cpu/cpu0/cpufreq/base_frequency').Trim()) / 1000.0 } catch { }
+    if ($base -eq $null -or $base -le 0) { $base = $info.BaseMhz }
+    if ($base -eq $null -or $base -le 0) { $base = $info.MaxMhz }
+    if ($base -eq $null -or $base -le 0) { $base = 2000.0 }
+    $script:NominalP = [double]$base
+
+    $script:PlatformMaxTurbo = $null
+    try {
+        $max = 0.0
+        foreach ($d in [IO.Directory]::GetDirectories('/sys/devices/system/cpu', 'cpu*')) {
+            if ([IO.Path]::GetFileName($d) -notmatch '^cpu[0-9]+$') { continue }
+            $p = Join-Path $d 'cpufreq/cpuinfo_max_freq'
+            try {
+                $v = [double]([IO.File]::ReadAllText($p).Trim()) / 1000.0
+                if ($v -gt $max) { $max = $v }
+            } catch { }
+        }
+        if ($max -gt 0) { $script:PlatformMaxTurbo = $max }
+    } catch { }
+
+    $pSet = Parse-LinuxCpuList '/sys/devices/cpu_core/cpus'
+    $eSet = Parse-LinuxCpuList '/sys/devices/cpu_atom/cpus'
+    $useSet = ($pSet.Count -gt 0 -and $eSet.Count -gt 0)
+    if (-not $useSet) {
+        $caps = @{}
+        foreach ($d in [IO.Directory]::GetDirectories('/sys/devices/system/cpu', 'cpu*')) {
+            $n = Split-Path -Leaf $d
+            if ($n -notmatch '^cpu(\d+)$') { continue }
+            $idx = [int]$matches[1]
+            try { $caps[$idx] = [double]([IO.File]::ReadAllText((Join-Path $d 'cpu_capacity')).Trim()) } catch { }
+        }
+        if ($caps.Count -gt 0) {
+            $maxCap = [double](($caps.Values | Measure-Object -Maximum).Maximum)
+            $minCap = [double](($caps.Values | Measure-Object -Minimum).Minimum)
+            if ($maxCap -gt 0 -and $minCap -lt ($maxCap * 0.9)) {
+                foreach ($k in @($caps.Keys)) {
+                    if ($caps[$k] -lt ($maxCap * 0.9)) { $eSet[$k] = $true } else { $pSet[$k] = $true }
+                }
+                $useSet = $true
+            }
+        }
+    }
+    if (-not $useSet) {
+        $mf = @{}
+        foreach ($d in [IO.Directory]::GetDirectories('/sys/devices/system/cpu', 'cpu*')) {
+            $n = Split-Path -Leaf $d
+            if ($n -notmatch '^cpu(\d+)$') { continue }
+            $idx = [int]$matches[1]
+            try { $mf[$idx] = [double]([IO.File]::ReadAllText((Join-Path $d 'cpufreq/cpuinfo_max_freq')).Trim()) / 1000.0 } catch { }
+        }
+        if ($mf.Count -gt 1) {
+            $maxF = [double](($mf.Values | Measure-Object -Maximum).Maximum)
+            $minF = [double](($mf.Values | Measure-Object -Minimum).Minimum)
+            if ($maxF -gt 0 -and $minF -lt ($maxF * 0.9)) {
+                foreach ($k in @($mf.Keys)) {
+                    if ($mf[$k] -lt ($maxF * 0.9)) { $eSet[$k] = $true } else { $pSet[$k] = $true }
+                }
+                $useSet = $true
+            }
+        }
+    }
+
+    $script:Hybrid = $false
+    if ($useSet -and -not $NoHybrid) {
+        $hasP = $false; $hasE = $false
+        for ($i = 0; $i -lt $script:ThreadCount; $i++) {
+            if ($pSet.ContainsKey($i)) { $hasP = $true }
+            if ($eSet.ContainsKey($i)) { $hasE = $true }
+        }
+        $script:Hybrid = $hasP -and $hasE
+    }
+    $script:EBase = if ($ECoreBaseMHz -gt 0) { $ECoreBaseMHz } else { $script:NominalP * 0.75 }
+
+    $script:CoreList = New-Object System.Collections.ArrayList
+    $pIdx = 0; $eIdx = 0
+    for ($i = 0; $i -lt $script:ThreadCount; $i++) {
+        $eff = 1
+        if ($script:Hybrid) {
+            if ($eSet.ContainsKey($i) -and -not $pSet.ContainsKey($i)) {
+                $eff = 0; $label = 'E' + $eIdx; $eIdx++
+            } else {
+                $label = 'P' + $pIdx; $pIdx++
+            }
+        } else {
+            $label = 'C' + $i
+        }
+        [void]$script:CoreList.Add([pscustomobject]@{ Name = ('cpu' + $i); Index = $i; Label = $label; Eff = $eff })
+    }
+}
+
+function Initialize-LinuxGpu {
+    $script:NvSmi = $null
+    $script:GpuKind = 'none'
+    $script:GpuSysfs = ''
+    if ($NoGpu) { return }
+    $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+    if ($smi) { $script:NvSmi = $smi.Source; $script:GpuKind = 'nvidia'; return }
+    $card = Get-LinuxGpuCard
+    if ($card) { $script:GpuKind = $card.Kind; $script:GpuSysfs = $card.Dev }
+}
+
+function Initialize-LinuxCounters {
+    $script:LinuxHZ = 100
+    try { $hz = & getconf CLK_TCK 2>$null; if ([string]$hz -match '^\d+$') { $script:LinuxHZ = [int]$hz } } catch { }
+    $script:LinuxPageSize = 4096
+    try { $psz = & getconf PAGESIZE 2>$null; if ([string]$psz -match '^\d+$') { $script:LinuxPageSize = [int]$psz } } catch { }
+    $script:LinuxPrevCpu = Read-LinuxCpuStat
+    $script:LinuxPrevProc = Read-LinuxProcTicks
+    $script:LinuxProcAt = Get-Date
+    $script:DrmPrev = @{}
+    $script:DrmAt = [datetime]::MinValue
+    $script:GpuProc = @{}
+    $script:VramProc = @{}
+    $script:GpuProcAt = [datetime]::MinValue
+    Start-Sleep -Milliseconds 1000
+}
+
+function Read-LinuxCpuSample {
+    $cur = Read-LinuxCpuStat
+    $prev = $script:LinuxPrevCpu
+    $script:LinuxPrevCpu = $cur
+    $total = 0.0
+    if ($cur.ContainsKey('total') -and $prev.ContainsKey('total')) {
+        $c = Get-LinuxCpuBusy $cur['total']
+        $p = Get-LinuxCpuBusy $prev['total']
+        $dt = $c.Total - $p.Total
+        if ($dt -gt 0) { $total = ($c.Busy - $p.Busy) / $dt * 100.0 }
+    }
+    $cores = New-Object System.Collections.ArrayList
+    $sum = 0.0; $usageSum = 0.0; $peak = 0.0
+    $mhzMap = $null
+    foreach ($core in $script:CoreList) {
+        $u = 0.0
+        if ($cur.ContainsKey($core.Name) -and $prev.ContainsKey($core.Name)) {
+            $c = Get-LinuxCpuBusy $cur[$core.Name]
+            $p = Get-LinuxCpuBusy $prev[$core.Name]
+            $dt = $c.Total - $p.Total
+            if ($dt -gt 0) { $u = ($c.Busy - $p.Busy) / $dt * 100.0 }
+        }
+        if ($u -lt 0) { $u = 0.0 }
+        if ($u -gt 100) { $u = 100.0 }
+        $mhz = Read-LinuxCoreMhz $core.Name
+        if ($mhz -eq $null) {
+            if ($mhzMap -eq $null) { $mhzMap = Read-LinuxCpuMhzMap }
+            if ($mhzMap.ContainsKey($core.Name)) { $mhz = [double]$mhzMap[$core.Name] }
+        }
+        if ($mhz -eq $null) { $mhz = 0.0 }
+        if ($script:MaxTurbo -and [double]$script:MaxTurbo -gt 0 -and $mhz -gt [double]$script:MaxTurbo) { $mhz = [double]$script:MaxTurbo }
+        $sum += $mhz; $usageSum += $u
+        if ($mhz -gt $peak) { $peak = $mhz }
+        [void]$cores.Add([pscustomobject]@{ Label = $core.Label; Usage = $u; Mhz = $mhz; Est = $false })
+    }
+    $avg = if ($cores.Count -gt 0) { $sum / $cores.Count } else { 0.0 }
+    $usageAvg = if ($cores.Count -gt 0) { $usageSum / $cores.Count } else { 0.0 }
+    if ($total -le 0 -and $usageAvg -gt 0) { $total = $usageAvg }
+    if ($total -lt 0) { $total = 0.0 }
+    if ($total -gt 100) { $total = 100.0 }
+    $speed = $avg
+    if ($script:MaxTurbo -and [double]$script:MaxTurbo -gt 0 -and $speed -gt [double]$script:MaxTurbo) { $speed = [double]$script:MaxTurbo }
+    return @{ Total = $total; Cores = $cores; Avg = $avg; Speed = $speed; Peak = $peak; UsageAvg = $usageAvg }
+}
+
+function Read-LinuxMemory {
+    $m = @{}
+    try {
+        foreach ($line in [IO.File]::ReadAllLines((Join-Path $script:ProcRoot 'meminfo'))) {
+            if ($line -match '^(\w+):\s+(\d+)\s+kB') { $m[$matches[1]] = [double]$matches[2] * 1024.0 }
+        }
+    } catch { }
+    $total = 0.0; $avail = 0.0; $commitTotal = 0.0; $commitUsed = 0.0
+    if ($m.ContainsKey('MemTotal')) { $total = $m['MemTotal'] }
+    if ($m.ContainsKey('MemAvailable')) { $avail = $m['MemAvailable'] }
+    elseif ($m.ContainsKey('MemFree')) { $avail = $m['MemFree'] }
+    if ($m.ContainsKey('CommitLimit')) { $commitTotal = $m['CommitLimit'] }
+    if ($m.ContainsKey('Committed_AS')) { $commitUsed = $m['Committed_AS'] }
+    $used = $total - $avail
+    if ($used -lt 0) { $used = 0.0 }
+    $load = 0.0
+    if ($total -gt 0) { $load = $used / $total * 100.0 }
+    return @{ MemTotal = $total; MemUsed = $used; CommitTotal = $commitTotal; CommitUsed = $commitUsed; MemLoad = $load }
+}
+
 # ======================================================================
 #  5. 初始化
 # ======================================================================
-try {
-    $cis = @(Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop)
-    $ci = $cis[0]
-    $script:NominalP = [double]$ci.MaxClockSpeed
-    $script:CpuName = [string]$ci.Name
-    $script:CoreCount = [int](($cis | Measure-Object -Property NumberOfCores -Sum).Sum)
-    $script:ThreadCount = [int](($cis | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum)
-    if ($script:ThreadCount -le 0) { $script:ThreadCount = [Environment]::ProcessorCount }
-    if ($script:CoreCount -le 0) { $script:CoreCount = $script:ThreadCount }
-} catch {
-    $script:NominalP = 2000.0
-    $script:CpuName = 'Unknown CPU'
-    $script:CoreCount = [Environment]::ProcessorCount
-    $script:ThreadCount = [Environment]::ProcessorCount
+$script:PlatformMaxTurbo = $null
+if ($script:OnWindows) {
+    try {
+        $cis = @(Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop)
+        $ci = $cis[0]
+        $script:NominalP = [double]$ci.MaxClockSpeed
+        $script:CpuName = [string]$ci.Name
+        $script:CoreCount = [int](($cis | Measure-Object -Property NumberOfCores -Sum).Sum)
+        $script:ThreadCount = [int](($cis | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum)
+        if ($script:ThreadCount -le 0) { $script:ThreadCount = [Environment]::ProcessorCount }
+        if ($script:CoreCount -le 0) { $script:CoreCount = $script:ThreadCount }
+    } catch {
+        $script:NominalP = 2000.0
+        $script:CpuName = 'Unknown CPU'
+        $script:CoreCount = [Environment]::ProcessorCount
+        $script:ThreadCount = [Environment]::ProcessorCount
+    }
+    if ($script:NominalP -le 0) { $script:NominalP = 2000.0 }
+} else {
+    Initialize-LinuxPlatformCpu
 }
-if ($script:NominalP -le 0) { $script:NominalP = 2000.0 }
 
 $mName = [regex]::Match($script:CpuName, '(i[0-9]+-[0-9]+[A-Za-z]*)')
 $script:CpuShort = if ($mName.Success) { $mName.Value } else { $script:CpuName }
@@ -861,27 +1646,40 @@ if (Test-Path $turboFile) {
 
 $script:MaxTurbo = $null
 if ($MaxTurboMHz -gt 0) { $script:MaxTurbo = $MaxTurboMHz }
+elseif ($script:PlatformMaxTurbo -ne $null -and [double]$script:PlatformMaxTurbo -gt ([double]$script:NominalP * 1.05)) {
+    $script:MaxTurbo = [double]$script:PlatformMaxTurbo
+}
 elseif ($script:CpuModelKey -and $script:TurboLib.ContainsKey($script:CpuModelKey)) {
     $script:MaxTurbo = $script:TurboLib[$script:CpuModelKey]
+}
+elseif ($script:PlatformMaxTurbo -ne $null -and [double]$script:PlatformMaxTurbo -gt 0) {
+    $script:MaxTurbo = [double]$script:PlatformMaxTurbo
 }
 
 # ---- 内存规格（类型/实际频率）----
 $script:RamType = ''
 $script:RamSpeed = 0
-try {
-    $pm = @(Get-CimInstance -ClassName Win32_PhysicalMemory -ErrorAction Stop)
-    if ($pm.Count -gt 0) {
-        $speeds = @($pm | ForEach-Object { [int]$_.ConfiguredClockSpeed } | Where-Object { $_ -gt 0 })
-        if ($speeds.Count -gt 0) {
-            $script:RamSpeed = ($speeds | Group-Object | Sort-Object -Property @{Expression='Count';Descending=$true}, @{Expression={[int]$_.Name};Descending=$true} | Select-Object -First 1).Name
-            $script:RamSpeed = [int]$script:RamSpeed
+if ($script:OnWindows) {
+    try {
+        $pm = @(Get-CimInstance -ClassName Win32_PhysicalMemory -ErrorAction Stop)
+        if ($pm.Count -gt 0) {
+            $speeds = @($pm | ForEach-Object { [int]$_.ConfiguredClockSpeed } | Where-Object { $_ -gt 0 })
+            if ($speeds.Count -gt 0) {
+                $script:RamSpeed = ($speeds | Group-Object | Sort-Object -Property @{Expression='Count';Descending=$true}, @{Expression={[int]$_.Name};Descending=$true} | Select-Object -First 1).Name
+                $script:RamSpeed = [int]$script:RamSpeed
+            }
+            $t = @($pm | ForEach-Object { [int]$_.SMBIOSMemoryType } | Where-Object { $_ -gt 0 } | Select-Object -First 1)
+            $typeMap = @{ 20 = 'DDR'; 21 = 'DDR2'; 24 = 'DDR3'; 26 = 'DDR4'; 34 = 'DDR5' }
+            if ($t.Count -gt 0 -and $typeMap.ContainsKey($t[0])) { $script:RamType = $typeMap[$t[0]] }
         }
-        $t = @($pm | ForEach-Object { [int]$_.SMBIOSMemoryType } | Where-Object { $_ -gt 0 } | Select-Object -First 1)
-        $typeMap = @{ 20 = 'DDR'; 21 = 'DDR2'; 24 = 'DDR3'; 26 = 'DDR4'; 34 = 'DDR5' }
-        if ($t.Count -gt 0 -and $typeMap.ContainsKey($t[0])) { $script:RamType = $typeMap[$t[0]] }
-    }
-} catch { }
+    } catch { }
+} else {
+    $ram = Read-LinuxRamInfo
+    if ($ram.Type) { $script:RamType = $ram.Type }
+    if ($ram.Speed -gt 0) { $script:RamSpeed = [int]$ram.Speed }
+}
 
+if ($script:OnWindows) {
 $script:EffMap = [SysMonTopo]::Efficiency()
 
 $script:Query = [SysMonPdh]::Open()
@@ -977,38 +1775,49 @@ foreach ($n in $names) {
     }
     [void]$script:CoreList.Add([pscustomobject]@{ Name = $n; Index = $idx; Label = $label; Eff = $eff })
 }
+}
 
 $script:Temp = $null
 $script:TempSource = 'N/A'
 $script:Lhm = $null
-$probeDir = Join-Path $env:LOCALAPPDATA 'isslow'
-$probeFile = Join-Path $probeDir 'temp-probe.json'
-$skipLhm = $false
-if (-not $NoLhm -and (Test-Path $probeFile)) {
-    try {
-        $pj = Get-Content -Path $probeFile -Raw -ErrorAction Stop | ConvertFrom-Json
-        if ($pj.lhmOk -eq $false -and ((Get-Date) - [datetime]$pj.at).TotalHours -lt 24) { $skipLhm = $true }
-    } catch { }
-}
-if (-not $NoLhm -and -not $skipLhm) {
-    $script:Lhm = Initialize-Lhm
-    if ($script:Lhm) {
-        $script:TempSource = 'LHM'
-    } else {
+if ($script:OnWindows) {
+    $probeDir = Get-PlatformDataDir
+    $probeFile = Join-Path $probeDir 'temp-probe.json'
+    $skipLhm = $false
+    if (-not $NoLhm -and (Test-Path $probeFile)) {
         try {
-            if (-not (Test-Path $probeDir)) { New-Item -ItemType Directory -Force -Path $probeDir | Out-Null }
-            @{ lhmOk = $false; at = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -Path $probeFile -Encoding UTF8
+            $pj = Get-Content -Path $probeFile -Raw -ErrorAction Stop | ConvertFrom-Json
+            if ($pj.lhmOk -eq $false -and ((Get-Date) - [datetime]$pj.at).TotalHours -lt 24) { $skipLhm = $true }
         } catch { }
     }
-}
-if (-not $script:Lhm) {
-    $acpi = Get-AcpiTemp
-    if ($acpi -ne $null) { $script:TempSource = 'ACPI' }
+    if (-not $NoLhm -and -not $skipLhm) {
+        $script:Lhm = Initialize-Lhm
+        if ($script:Lhm) {
+            $script:TempSource = 'LHM'
+        } else {
+            try {
+                if (-not (Test-Path $probeDir)) { New-Item -ItemType Directory -Force -Path $probeDir | Out-Null }
+                @{ lhmOk = $false; at = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -Path $probeFile -Encoding UTF8
+            } catch { }
+        }
+    }
+    if (-not $script:Lhm) {
+        $acpi = Get-AcpiTemp
+        if ($acpi -ne $null) { $script:TempSource = 'ACPI' }
+    }
+} else {
+    $t = Get-LinuxTemperature
+    $script:Temp = $t.Value
+    $script:TempSource = $t.Source
 }
 
 $script:NvSmi = $null
-$smiCmd = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-if ($smiCmd) { $script:NvSmi = $smiCmd.Source }
+if ($script:OnWindows) {
+    $smiCmd = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+    if ($smiCmd) { $script:NvSmi = $smiCmd.Source }
+} else {
+    Initialize-LinuxGpu
+}
 $script:Gpu = @{
     Active = $false; Name = ''; Util = $null; Temp = $null; Clk = $null
     MemClk = $null; MemUsed = $null; MemTotal = $null; Power = $null
@@ -1016,6 +1825,8 @@ $script:Gpu = @{
 }
 $script:GpuAt = [datetime]::MinValue
 $script:TempAt = [datetime]::MinValue
+
+if (-not $script:OnWindows) { Initialize-LinuxCounters }
 
 # 历史（总体 CPU 使用率，用于火花线）
 $script:History = New-Object System.Collections.ArrayList
@@ -1062,9 +1873,15 @@ $script:Prof = @{
 # ======================================================================
 function Get-ProcDisplayName([string]$name) {
     if ([string]::IsNullOrWhiteSpace($name)) { return $name }
+    if (-not $script:OnWindows) { return $name }
     if ($name -match '\.exe$') { return $name }
     if ($name -match '^(IDLE|System|Registry|Memory Compression|MemCompression|Secure System|vmmem|vmmemWSL)$') { return $name }
     return $name + '.exe'
+}
+
+function Get-NoGpuLabel {
+    if ($script:OnWindows) { return 'NO NVIDIA SENSOR' }
+    return 'NO GPU SENSOR'
 }
 
 function Get-PriorityName([int]$pb, [bool]$short = $false) {
@@ -1084,7 +1901,79 @@ function Get-PriorityName([int]$pb, [bool]$short = $false) {
     else { return 'IDLE' }
 }
 
+function Update-LinuxProcessList([double]$TotalUsage) {
+    $now = Get-Date
+    $elapsed = ($now - $script:LinuxProcAt).TotalSeconds
+    if ($elapsed -le 0) { $elapsed = 1.0 }
+    $prev = $script:LinuxPrevProc
+    $cur = @{}
+    $list = New-Object System.Collections.Generic.List[object]
+    $gpu = $script:GpuProc
+    $vram = $script:VramProc
+    try {
+        foreach ($pd in [IO.Directory]::GetDirectories($script:ProcRoot)) {
+            $pidName = Split-Path -Leaf $pd
+            if ($pidName -notmatch '^[0-9]+$') { continue }
+            $procId = [int]$pidName
+            if ($procId -le 0) { continue }
+            try {
+                $text = [IO.File]::ReadAllText((Join-Path $pd 'stat'))
+                $l = $text.IndexOf('(')
+                $r = $text.LastIndexOf(')')
+                if ($l -lt 0 -or $r -le $l) { continue }
+                $nm = $text.Substring($l + 1, $r - $l - 1)
+                $f = ($text.Substring($r + 2)) -split '\s+'
+                if ($f.Count -lt 22) { continue }
+                $ticks = [long]$f[11] + [long]$f[12]
+                $start = $f[19]
+                $key = "$pidName|$start"
+                $cur[$key] = $ticks
+                $delta = 0L
+                if ($prev.ContainsKey($key)) {
+                    $delta = $ticks - [long]$prev[$key]
+                    if ($delta -lt 0) { $delta = 0L }
+                }
+                $cpu = 0.0
+                if ($elapsed -gt 0 -and $script:LinuxHZ -gt 0 -and $script:ThreadCount -gt 0) {
+                    $cpu = [double]$delta / ([double]$script:LinuxHZ * $elapsed) / [double]$script:ThreadCount * 100.0
+                }
+                $mem = [double]([long]$f[21]) * [double]$script:LinuxPageSize
+                $nice = 0
+                try { $nice = [int]$f[16] } catch { }
+                $policy = 0
+                if ($f.Count -gt 38) { try { $policy = [int]$f[38] } catch { } }
+                $pb = 8
+                if ($policy -eq 1 -or $policy -eq 2) { $pb = 24 }
+                elseif ($nice -le -10) { $pb = 13 }
+                elseif ($nice -lt 0) { $pb = 10 }
+                elseif ($nice -eq 0) { $pb = 8 }
+                elseif ($nice -le 9) { $pb = 6 }
+                else { $pb = 0 }
+                $gv = 0.0
+                if ($gpu.ContainsKey($procId)) { $gv = [Math]::Min(100.0, [double]$gpu[$procId]) }
+                $vv = 0.0
+                if ($vram.ContainsKey($procId)) { $vv = [double]$vram[$procId] }
+                [void]$list.Add([pscustomobject]@{
+                    Name = $nm; Pid = $procId; PrioBase = $pb
+                    Cpu = $cpu; Mem = $mem; Gpu = $gv; Vram = $vv
+                })
+            } catch { }
+        }
+    } catch { }
+    $script:LinuxPrevProc = $cur
+    $script:LinuxProcAt = $now
+    $idle = 100.0 - $TotalUsage
+    if ($idle -lt 0) { $idle = 0 }
+    if ($idle -gt 100) { $idle = 100 }
+    [void]$list.Add([pscustomobject]@{
+        Name = 'IDLE'; Pid = 0; PrioBase = 0
+        Cpu = $idle; Mem = 0.0; Gpu = 0.0; Vram = 0.0
+    })
+    $script:Procs = $list
+}
+
 function Update-ProcessList([double]$TotalUsage) {
+    if (-not $script:OnWindows) { Update-LinuxProcessList $TotalUsage; return }
     if (-not $script:CtrProcCpu) {
         $idle = 100.0 - $TotalUsage
         if ($idle -lt 0) { $idle = 0 }
@@ -1177,18 +2066,22 @@ function Update-ProcessList([double]$TotalUsage) {
 
 function Get-Snapshot {
     $__sw = [Diagnostics.Stopwatch]::StartNew()
-    if ($script:Primed) {
-        $script:Primed = $false
-    } else {
-        Invoke-Collect
+    if ($script:OnWindows) {
+        if ($script:Primed) {
+            $script:Primed = $false
+        } else {
+            Invoke-Collect
+        }
     }
     $script:Prof.collect += $__sw.Elapsed.TotalMilliseconds
 
     $__sw.Restart()
-    $usage = [SysMonPdh]::Read($script:CtrTime)
-    $perf  = [SysMonPdh]::Read($script:CtrPerf)
-    $freq  = @{}
-    if ($script:CtrFreq) { $freq = [SysMonPdh]::Read($script:CtrFreq) }
+    if ($script:OnWindows) {
+        $usage = [SysMonPdh]::Read($script:CtrTime)
+        $perf  = [SysMonPdh]::Read($script:CtrPerf)
+        $freq  = @{}
+        if ($script:CtrFreq) { $freq = [SysMonPdh]::Read($script:CtrFreq) }
+    }
     $script:Prof.reads += $__sw.Elapsed.TotalMilliseconds
 
     $now = Get-Date
@@ -1205,72 +2098,96 @@ function Get-Snapshot {
         $script:TempAt = $now
     }
 
-    $total = 0.0
-    if ($usage.ContainsKey('_Total')) { $total = $usage['_Total'] }
-    elseif ($usage.ContainsKey('0,_Total')) { $total = $usage['0,_Total'] }
+    if ($script:OnWindows) {
+        $total = 0.0
+        if ($usage.ContainsKey('_Total')) { $total = $usage['_Total'] }
+        elseif ($usage.ContainsKey('0,_Total')) { $total = $usage['0,_Total'] }
 
-    $cores = New-Object System.Collections.ArrayList
-    $sum = 0.0
-    $usageSum = 0.0
-    $peak = 0.0
-    foreach ($c in $script:CoreList) {
-        $u = 0.0
-        if ($usage.ContainsKey($c.Name)) { $u = $usage[$c.Name] }
-        $pp = 0.0
-        if ($perf.ContainsKey($c.Name)) { $pp = $perf[$c.Name] }
-        $base = $script:NominalP
-        $est = $false
-        if ($script:Hybrid -and $c.Eff -eq 0) {
-            # Processor Frequency 在混合 Intel 上对 E 核也返回封装标称值，
-            # 不能作为 E 核基频；必须优先使用 EBase（或 -ECoreBaseMHz）。
-            $base = $script:EBase
-            $est = $true
-        } elseif ($freq.ContainsKey($c.Name) -and [double]$freq[$c.Name] -gt 0) {
-            $base = [double]$freq[$c.Name]
+        $cores = New-Object System.Collections.ArrayList
+        $sum = 0.0
+        $usageSum = 0.0
+        $peak = 0.0
+        foreach ($c in $script:CoreList) {
+            $u = 0.0
+            if ($usage.ContainsKey($c.Name)) { $u = $usage[$c.Name] }
+            $pp = 0.0
+            if ($perf.ContainsKey($c.Name)) { $pp = $perf[$c.Name] }
+            $base = $script:NominalP
+            $est = $false
+            if ($script:Hybrid -and $c.Eff -eq 0) {
+                # Processor Frequency 在混合 Intel 上对 E 核也返回封装标称值，
+                # 不能作为 E 核基频；必须优先使用 EBase（或 -ECoreBaseMHz）。
+                $base = $script:EBase
+                $est = $true
+            } elseif ($freq.ContainsKey($c.Name) -and [double]$freq[$c.Name] -gt 0) {
+                $base = [double]$freq[$c.Name]
+            }
+            $mhz = $pp * $base / 100.0
+            if ($mhz -lt 0) { $mhz = 0.0 }
+            if ($script:MaxTurbo -and [double]$script:MaxTurbo -gt 0 -and $mhz -gt [double]$script:MaxTurbo) {
+                $mhz = [double]$script:MaxTurbo
+            }
+            $sum += $mhz
+            $usageSum += $u
+            if ($mhz -gt $peak) { $peak = $mhz }
+            [void]$cores.Add([pscustomobject]@{
+                Label = $c.Label
+                Usage = $u
+                Mhz   = $mhz
+                Est   = $est
+            })
         }
-        $mhz = $pp * $base / 100.0
-        if ($mhz -lt 0) { $mhz = 0.0 }
-        if ($script:MaxTurbo -and [double]$script:MaxTurbo -gt 0 -and $mhz -gt [double]$script:MaxTurbo) {
-            $mhz = [double]$script:MaxTurbo
+        $avg = if ($cores.Count -gt 0) { $sum / $cores.Count } else { 0.0 }
+        $usageAvg = if ($cores.Count -gt 0) { $usageSum / $cores.Count } else { 0.0 }
+        # Task Manager's "Speed" is _Total % Processor Performance × base, not the
+        # arithmetic mean of all logical processors (E cores pull that mean down).
+        $speedMhz = $avg
+        $perfTotal = $null
+        foreach ($k in '_Total', '0,_Total') {
+            if ($perf.ContainsKey($k)) { $perfTotal = [double]$perf[$k]; break }
         }
-        $sum += $mhz
-        $usageSum += $u
-        if ($mhz -gt $peak) { $peak = $mhz }
-        [void]$cores.Add([pscustomobject]@{
-            Label = $c.Label
-            Usage = $u
-            Mhz   = $mhz
-            Est   = $est
-        })
+        $speedBase = $script:NominalP
+        foreach ($k in '_Total', '0,_Total') {
+            if ($freq.ContainsKey($k) -and [double]$freq[$k] -gt 0) { $speedBase = [double]$freq[$k]; break }
+        }
+        if ($perfTotal -ne $null -and $perfTotal -gt 0) { $speedMhz = $perfTotal * $speedBase / 100.0 }
+        if ($speedMhz -lt 0) { $speedMhz = 0.0 }
+        if ($script:MaxTurbo -and [double]$script:MaxTurbo -gt 0 -and $speedMhz -gt [double]$script:MaxTurbo) {
+            $speedMhz = [double]$script:MaxTurbo
+        }
+        # 极少数启动帧可能拿不到 _Total，但每核数据有效；用每核均值兜底，避免显示 0%。
+        if ($cores.Count -gt 0 -and $total -le 0 -and $usageAvg -gt 0) { $total = $usageAvg }
+        if ($total -lt 0) { $total = 0.0 }
+        if ($total -gt 100) { $total = 100.0 }
+    } else {
+        $sample = Read-LinuxCpuSample
+        $total = $sample.Total
+        $cores = $sample.Cores
+        $avg = $sample.Avg
+        $usageAvg = $sample.UsageAvg
+        $peak = $sample.Peak
+        $speedMhz = $sample.Speed
     }
-    $avg = if ($cores.Count -gt 0) { $sum / $cores.Count } else { 0.0 }
-    $usageAvg = if ($cores.Count -gt 0) { $usageSum / $cores.Count } else { 0.0 }
-    # Task Manager's "Speed" is _Total % Processor Performance × base, not the
-    # arithmetic mean of all logical processors (E cores pull that mean down).
-    $speedMhz = $avg
-    $perfTotal = $null
-    foreach ($k in '_Total', '0,_Total') {
-        if ($perf.ContainsKey($k)) { $perfTotal = [double]$perf[$k]; break }
-    }
-    $speedBase = $script:NominalP
-    foreach ($k in '_Total', '0,_Total') {
-        if ($freq.ContainsKey($k) -and [double]$freq[$k] -gt 0) { $speedBase = [double]$freq[$k]; break }
-    }
-    if ($perfTotal -ne $null -and $perfTotal -gt 0) { $speedMhz = $perfTotal * $speedBase / 100.0 }
-    if ($speedMhz -lt 0) { $speedMhz = 0.0 }
-    if ($script:MaxTurbo -and [double]$script:MaxTurbo -gt 0 -and $speedMhz -gt [double]$script:MaxTurbo) {
-        $speedMhz = [double]$script:MaxTurbo
-    }
-    # 极少数启动帧可能拿不到 _Total，但每核数据有效；用每核均值兜底，避免显示 0%。
-    if ($cores.Count -gt 0 -and $total -le 0 -and $usageAvg -gt 0) { $total = $usageAvg }
-    if ($total -lt 0) { $total = 0.0 }
-    if ($total -gt 100) { $total = 100.0 }
 
     [void]$script:History.Add($total)
     while ($script:History.Count -gt $script:HistoryMax) { $script:History.RemoveAt(0) }
 
     $__sw.Restart()
-    $mem = [SysMonMem]::Read()
+    if ($script:OnWindows) {
+        $mem = [SysMonMem]::Read()
+        $memTotal = [double]$mem.ullTotalPhys
+        $memUsed = [double]($mem.ullTotalPhys - $mem.ullAvailPhys)
+        $commitTotal = [double]$mem.ullTotalPageFile
+        $commitUsed = [double]($mem.ullTotalPageFile - $mem.ullAvailPageFile)
+        $memLoad = [double]$mem.dwMemoryLoad
+    } else {
+        $lm = Read-LinuxMemory
+        $memTotal = [double]$lm.MemTotal
+        $memUsed = [double]$lm.MemUsed
+        $commitTotal = [double]$lm.CommitTotal
+        $commitUsed = [double]$lm.CommitUsed
+        $memLoad = [double]$lm.MemLoad
+    }
     $script:Prof.mem += $__sw.Elapsed.TotalMilliseconds
 
     # 进程表按最少 1 秒采样一次
@@ -1289,11 +2206,11 @@ function Get-Snapshot {
         SpeedMhz    = $speedMhz
         PeakMhz     = $peak
         Temp        = $script:Temp
-        MemTotal    = [double]$mem.ullTotalPhys
-        MemUsed     = [double]($mem.ullTotalPhys - $mem.ullAvailPhys)
-        CommitTotal = [double]$mem.ullTotalPageFile
-        CommitUsed  = [double]($mem.ullTotalPageFile - $mem.ullAvailPageFile)
-        MemLoad     = [double]$mem.dwMemoryLoad
+        MemTotal    = $memTotal
+        MemUsed     = $memUsed
+        CommitTotal = $commitTotal
+        CommitUsed  = $commitUsed
+        MemLoad     = $memLoad
         Gpu         = $script:Gpu
         History     = @($script:History)
         Procs       = $script:Procs
@@ -1664,7 +2581,7 @@ function Build-Frame {
     # 汇总内部逐列对齐。
     $u = $Snap.TotalUsage
     $tempStr = Format-Temp $Snap.Temp
-    if ($Snap.Temp -ne $null -and $script:TempSource -eq 'ACPI') { $tempStr += ' ACPI' }
+    if ($Snap.Temp -ne $null -and ($script:TempSource -eq 'ACPI' -or $script:TempSource -eq 'thermal')) { $tempStr += ' ' + $script:TempSource }
     $gu = if ($g.Util -ne $null) { [double]$g.Util } else { $null }
     $gt = if ($g.Temp -ne $null) { [double]$g.Temp } else { $null }
     $gp = if ($g.Power -ne $null) { [double]$g.Power } else { $null }
@@ -1672,6 +2589,8 @@ function Build-Frame {
     $gmax = if ($g.MaxClk -ne $null) { [double]$g.MaxClk } else { $null }
     $memPct = if ($Snap.MemTotal -gt 0) { $Snap.MemUsed / $Snap.MemTotal * 100.0 } else { 0.0 }
     $cPct = if ($Snap.CommitTotal -gt 0) { $Snap.CommitUsed / $Snap.CommitTotal * 100.0 } else { 0.0 }
+    if ($memPct -gt 100.0) { $memPct = 100.0 }
+    if ($cPct -gt 100.0) { $cPct = 100.0 }
     $mp = $null
     if ($g.MemTotal -ne $null -and [double]$g.MemTotal -gt 0 -and $g.MemUsed -ne $null) {
         $mp = [double]$g.MemUsed / [double]$g.MemTotal * 100.0
@@ -1692,7 +2611,7 @@ function Build-Frame {
             $gpuV = '--'
             if ($gclk -ne $null) {
                 $gpuV = ('{0:0} MHz' -f $gclk)
-            } elseif (-not $g.Active) { $gpuV = 'NO NVIDIA SENSOR' }
+            } elseif (-not $g.Active) { $gpuV = Get-NoGpuLabel }
             $gpuX = ''
             if ($gmax -ne $null) { $gpuX = 'Max ' + ('{0:0} MHz' -f $gmax) }
             if ($gt -ne $null) {
@@ -1730,7 +2649,7 @@ function Build-Frame {
             $gpuV = '--'
             if ($gclk -ne $null) {
                 $gpuV = ('{0:0}M' -f $gclk)
-            } elseif (-not $g.Active) { $gpuV = 'NO NVIDIA SENSOR' }
+            } elseif (-not $g.Active) { $gpuV = Get-NoGpuLabel }
             $gpuX = ''
             if ($gmax -ne $null) { $gpuX = 'Max ' + ('{0:0}M' -f $gmax) }
             if ($gt -ne $null) {
@@ -1848,7 +2767,7 @@ function Build-Frame {
             }
             [void]$lines.Add($gpuLine)
         } else {
-            $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct + '  NO NVIDIA SENSOR'
+            $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct + '  ' + (Get-NoGpuLabel)
             if ((Get-DisplayWidth $gpuLine) -gt $w) { $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct }
             [void]$lines.Add($gpuLine)
         }
@@ -2024,17 +2943,17 @@ $script:PlainMode = $Once -or $script:IsRedirected
 $interactive = (-not $script:PlainMode) -and (-not $script:IsInputRedirected)
 
 if ($Log) {
-    $iw = 0; $ih = 0
-    try { [void][SysMonOut]::Info([ref]$iw, [ref]$ih) } catch { }
+    $ci = Get-ConsoleInfoRaw
+    $iw = $ci.W; $ih = $ci.H
     $cw = ''; $ch = ''
     try { $cw = [Console]::WindowWidth; $ch = [Console]::WindowHeight } catch { }
     Write-Diag ('start pid=' + $PID + ' ps=' + $PSVersionTable.PSVersion + ' edition=' + $PSVersionTable.PSEdition)
     Write-Diag ('env TERM=' + $env:TERM + ' SSH_CONNECTION=' + $env:SSH_CONNECTION + ' SSH_CLIENT=' + $env:SSH_CLIENT + ' SSH_TTY=' + $env:SSH_TTY + ' LINES=' + $env:LINES + ' COLUMNS=' + $env:COLUMNS)
-    Write-Diag ('console info=' + $iw + 'x' + $ih + ' detail=' + [SysMonOut]::Detail() + ' consoleWindow=' + $cw + 'x' + $ch + ' redirected=' + $script:IsRedirected + ' canRedraw=' + $script:CanRedraw)
+    Write-Diag ('console info=' + $iw + 'x' + $ih + ' detail=' + (Get-ConsoleDetail) + ' consoleWindow=' + $cw + 'x' + $ch + ' redirected=' + $script:IsRedirected + ' canRedraw=' + $script:CanRedraw)
 }
 
 function Close-Resources {
-    if ($script:Query -ne [IntPtr]::Zero) {
+    if ($script:OnWindows -and $script:Query -ne [IntPtr]::Zero) {
         try { [SysMonPdh]::Close($script:Query) } catch { }
         $script:Query = [IntPtr]::Zero
     }
@@ -2066,10 +2985,12 @@ if ($Json) {
                 vramMB       = Get-RoundedValue ($_.Vram / 1MB) 1
             }
         })
+    $platformName = if ($script:OnWindows) { 'windows' } else { 'linux' }
     $obj = [ordered]@{
         schema    = 'isslow.snapshot.v1'
         name      = 'isSlow'
         version   = $script:AppVersion
+        platform  = $platformName
         timestamp = $snap.Time.ToString('o')
         cpu       = [ordered]@{
             name          = $script:CpuName
@@ -2106,7 +3027,7 @@ if ($Json) {
         commit    = [ordered]@{
             usedGB       = Get-RoundedValue ($snap.CommitUsed / 1GB) 1
             totalGB      = Get-RoundedValue ($snap.CommitTotal / 1GB) 1
-            percent      = if ($snap.CommitTotal -gt 0) { Get-RoundedValue ($snap.CommitUsed / $snap.CommitTotal * 100) 1 } else { 0 }
+            percent      = if ($snap.CommitTotal -gt 0) { [Math]::Min(100.0, (Get-RoundedValue ($snap.CommitUsed / $snap.CommitTotal * 100) 1)) } else { 0 }
         }
         processes = $procs
     }
@@ -2126,10 +3047,28 @@ function Write-SingleFrame {
     Write-Output $frame
 }
 
-# 直接写控制台屏幕缓冲区：先整行填空格，再写整行。
-# 不经过字符串编码、不经过换行/自动换行、不使用 ANSI 光标序列。
+# Linux：按行定位 + 清行，避免整行写满时触发自动换行。
+function Write-AnsiFrame {
+    param($Frame)
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append($script:EscS + '[H')
+    for ($i = 0; $i -lt $Frame.Count; $i++) {
+        [void]$sb.Append($script:EscS + '[' + ($i + 1) + ';1H')
+        [void]$sb.Append($Frame[$i])
+        [void]$sb.Append($script:EscS + '[K')
+    }
+    [void]$sb.Append($script:EscS + '[J')
+    Write-Ansi $sb.ToString()
+}
+
+# 直接写控制台屏幕缓冲区（Windows）；Linux 使用 ANSI 逐行定位。
 function Write-FrameBuffer {
     param($Frame, [int]$W)
+    if (-not $script:OnWindows) {
+        Write-AnsiFrame $Frame
+        $script:PrevLines = $Frame.Count
+        return
+    }
     $n = $Frame.Count
     $rows = [Math]::Max($n, $script:PrevLines)
     for ($i = 0; $i -lt $rows; $i++) {
@@ -2142,8 +3081,13 @@ function Write-FrameBuffer {
 # 降级路径：清屏 + 一次性整帧写出（不再做原地定位）。
 function Write-FrameClear {
     param($Frame)
+    if (-not $script:OnWindows) {
+        Write-Ansi ($script:EscS + '[2J' + $script:EscS + '[H')
+        Write-AnsiFrame $Frame
+        $script:PrevLines = $Frame.Count
+        return
+    }
     try { [Console]::Clear() } catch { }
-    try { $a = 0; $b = 0; [void][SysMonOut]::Info([ref]$a, [ref]$b) } catch { }
     [Console]::Out.Write(($Frame -join "`r`n"))
     $script:PrevLines = $Frame.Count
 }
@@ -2170,7 +3114,7 @@ if (-not $script:CanRedraw) {
     if ($Rows -gt 0) { $h = $Rows }
     Write-Diag ('mode=single-fallback size=' + $w + 'x' + $h)
     Write-SingleFrame $snap $w $h
-    Write-Output '(Host cannot redraw in place; printed one frame. Use -Once or a real terminal such as Windows Terminal / VS Code / PowerShell 7.)'
+    Write-Output '(Host cannot redraw in place; printed one frame. Use -Once or a real terminal.)'
     Close-Resources
     return
 }
@@ -2182,6 +3126,11 @@ Write-Diag ('mode=live render=' + $script:RenderMode + ' vt=' + $script:VtCapabl
 
 function Blank-ScreenLive {
     param([int]$W, [int]$H)
+    if (-not $script:OnWindows) {
+        Write-Ansi ($script:EscS + '[2J' + $script:EscS + '[H')
+        $script:PrevLines = 0
+        return
+    }
     $rows = [Math]::Min($H, 200)
     for ($i = 0; $i -lt $rows; $i++) { [SysMonOut]::BlankRow($i, $W) }
     $script:PrevLines = 0
@@ -2192,14 +3141,16 @@ try {
     # 把整屏推走；退出时恢复原来的 shell 内容。
     if ($script:VtCapable) {
         try {
-            if ([SysMonOut]::AltScreen($true)) {
+            if (Enter-ConsoleAltScreen) {
                 $script:AltScreenActive = $true
-                try { [Console]::Clear() } catch { }
-                try { [SysMonOut]::MoveTo(0, 0) } catch { }
+                if ($script:OnWindows) {
+                    try { [Console]::Clear() } catch { }
+                    try { Move-ConsoleTo 0 0 } catch { }
+                }
             }
         } catch { $script:AltScreenActive = $false }
     }
-    try { [SysMonOut]::Cursor($false) } catch { }
+    Set-ConsoleCursor $false
 
     $last = $null
     $paused = $false
@@ -2215,7 +3166,7 @@ try {
         if ($size.W -ne $lastW -or $size.H -ne $lastH) {
             if ($script:RenderMode -eq 'buffer') { Blank-ScreenLive $size.W $size.H }
             else { try { [Console]::Clear() } catch { } }
-            Write-Diag ('size ' + $size.W + 'x' + $size.H + ' ' + [SysMonOut]::Detail())
+            Write-Diag ('size ' + $size.W + 'x' + $size.H + ' ' + (Get-ConsoleDetail))
             $lastW = $size.W
             $lastH = $size.H
         }
@@ -2278,21 +3229,21 @@ try {
     }
 }
 finally {
-    try { [SysMonOut]::Cursor($true) } catch { }
+    Set-ConsoleCursor $true
     if ($script:AltScreenActive) {
         try {
-            [SysMonOut]::AltScreen($false) | Out-Null
-            Write-Diag ('alt off ' + [SysMonOut]::Detail())
+            [void](Exit-ConsoleAltScreen)
+            Write-Diag ('alt off ' + (Get-ConsoleDetail))
         } catch { }
     } else {
         try {
             $row = $script:PrevLines
             if ($row -lt 0) { $row = 0 }
             $maxRow = 0
-            $iw = 0; $ih = 0
-            try { if ([SysMonOut]::Info([ref]$iw, [ref]$ih)) { $maxRow = $ih - 1 } } catch { }
+            $ci = Get-ConsoleInfoRaw
+            if ($ci.H -gt 0) { $maxRow = $ci.H - 1 }
             if ($row -gt $maxRow) { $row = $maxRow }
-            [SysMonOut]::MoveTo(0, $row)
+            Move-ConsoleTo 0 $row
             [Console]::Out.Write("`n")
         } catch { }
     }
@@ -2301,7 +3252,7 @@ finally {
     if ($Profile) {
         try {
             $script:Prof['renderMode'] = $script:RenderMode
-            $script:Prof | ConvertTo-Json | Set-Content -Path (Join-Path $env:TEMP 'isslow-profile.json') -Encoding UTF8
+            $script:Prof | ConvertTo-Json | Set-Content -Path (Join-Path (Get-PlatformTempDir) 'isslow-profile.json') -Encoding UTF8
         } catch { }
     }
 }

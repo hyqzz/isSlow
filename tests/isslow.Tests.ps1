@@ -11,7 +11,7 @@ function Assert-True {
 Assert-True (Test-Path $script) "isslow.ps1 not found at $script"
 
 $version = (& $script -Version) -join "`n"
-Assert-True ($version -match '^isSlow 3\.2\.3$') "unexpected version output: $version"
+Assert-True ($version -match '^isSlow 3\.3\.0$') "unexpected version output: $version"
 
 foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     $lines = @(& $script -Once -Cols $w -Rows 30)
@@ -72,16 +72,19 @@ Assert-True $range0.Success "200x30: page range missing: $($frame0[$sep0 + 1])"
 $pageRows = [int]$range0.Groups[2].Value - [int]$range0.Groups[1].Value + 1
 Assert-True ($pageRows -ge 2) "200x30: page has only $pageRows rows"
 
-$frameNext = @(& $script -Once -Cols 200 -Rows 30 -ScrollTo $pageRows)
-$sepNext = -1
-for ($i = $frameNext.Count - 1; $i -ge 0; $i--) {
-    if ($frameNext[$i] -match '^\s*_+$') { $sepNext = $i; break }
+$totalProcs = [int]$range0.Groups[3].Value
+if ($totalProcs -gt $pageRows) {
+    $frameNext = @(& $script -Once -Cols 200 -Rows 30 -ScrollTo $pageRows)
+    $sepNext = -1
+    for ($i = $frameNext.Count - 1; $i -ge 0; $i--) {
+        if ($frameNext[$i] -match '^\s*_+$') { $sepNext = $i; break }
+    }
+    Assert-True ($sepNext -lt ($frameNext.Count - 1)) '200x30: next footer missing'
+    $rangeNext = [regex]::Match($frameNext[$sepNext + 1], '(\d+)-(\d+)/(\d+)')
+    Assert-True $rangeNext.Success "200x30: next page range missing: $($frameNext[$sepNext + 1])"
+    Assert-True ([int]$rangeNext.Groups[1].Value -eq ($pageRows + 1)) "200x30: next page does not start after the first"
+    Assert-True ((([int]$rangeNext.Groups[2].Value - [int]$rangeNext.Groups[1].Value) + 1) -eq $pageRows) "200x30: next page size changed"
 }
-Assert-True ($sepNext -lt ($frameNext.Count - 1)) '200x30: next footer missing'
-$rangeNext = [regex]::Match($frameNext[$sepNext + 1], '(\d+)-(\d+)/(\d+)')
-Assert-True $rangeNext.Success "200x30: next page range missing: $($frameNext[$sepNext + 1])"
-Assert-True ([int]$rangeNext.Groups[1].Value -eq ($pageRows + 1)) "200x30: next page does not start after the first"
-Assert-True ((([int]$rangeNext.Groups[2].Value - [int]$rangeNext.Groups[1].Value) + 1) -eq $pageRows) "200x30: next page size changed"
 
 foreach ($h in 10, 12, 16) {
     $short = @(& $script -Once -Cols 80 -Rows $h)
@@ -112,17 +115,23 @@ foreach ($w in 50, 80) {
     }
 }
 
-$fake = Join-Path $env:TEMP ('isslow-fake-gpu-' + [guid]::NewGuid().ToString('N'))
+$fake = Join-Path ([IO.Path]::GetTempPath()) ('isslow-fake-gpu-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $fake | Out-Null
 try {
-    '@echo off
+    if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+        '@echo off
 exit /b 0' | Set-Content (Join-Path $fake 'nvidia-smi.cmd') -Encoding ASCII
+    } else {
+        $fakeSmi = Join-Path $fake 'nvidia-smi'
+        "#!/bin/sh`nexit 0`n" | Set-Content $fakeSmi -Encoding ASCII
+        & chmod +x $fakeSmi
+    }
     $oldPath = $env:Path
-    $env:Path = "$fake;$oldPath"
+    $env:Path = "$fake$([IO.Path]::PathSeparator)$oldPath"
     $noGpu = @(& $script -Once -Cols 100 -Rows 20)
     $gpuLine = $noGpu | Where-Object { $_ -match '^ GPU' } | Select-Object -First 1
-    Assert-True ($gpuLine -match 'NO NVIDIA SENSOR') 'no NVIDIA: sensor marker missing'
-    Assert-True ($gpuLine -notmatch ' 0%') 'no NVIDIA: GPU must not show a false 0%'
+    Assert-True ($gpuLine -match 'NO (NVIDIA|GPU) SENSOR') 'no sensor: sensor marker missing'
+    Assert-True ($gpuLine -notmatch ' 0%') 'no sensor: GPU must not show a false 0%'
 } finally {
     $env:Path = $oldPath
     Remove-Item $fake -Recurse -Force
@@ -132,7 +141,8 @@ $jsonText = (& $script -Json) -join "`n"
 $json = $jsonText | ConvertFrom-Json
 Assert-True ($json.schema -eq 'isslow.snapshot.v1') "unexpected JSON schema"
 Assert-True ($json.name -eq 'isSlow') "unexpected JSON name"
-Assert-True ($json.version -eq '3.2.3') "unexpected JSON version"
+Assert-True ($json.version -eq '3.3.0') "unexpected JSON version"
+Assert-True (@('windows', 'linux') -contains [string]$json.platform) "unexpected JSON platform: $($json.platform)"
 Assert-True ($json.cpu.speedMhz -gt 0) "JSON has no Task Manager-style CPU speed"
 Assert-True ($json.cpu.cores -gt 0) "JSON has no cores"
 Assert-True ($json.processes.Count -gt 0) "JSON has no processes"

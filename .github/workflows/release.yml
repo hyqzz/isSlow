@@ -9,7 +9,36 @@ permissions:
   contents: write
 
 jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Linux tarball and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          stage="$RUNNER_TEMP/stage-linux"
+          mkdir -p "$stage"
+          for f in README.md README.zh-CN.md FAQ.md ROADMAP.md SUPPORT.md SECURITY.md CODE_OF_CONDUCT.md CHANGELOG.md LICENSE install.sh uninstall.sh isslow isslow.ps1 cpu-turbo.json; do
+            [ -f "$f" ] && cp "$f" "$stage/"
+          done
+          [ -d assets ] && cp -r assets "$stage/"
+          chmod +x "$stage/isslow" "$stage/install.sh" "$stage/uninstall.sh"
+          tarball="$RUNNER_TEMP/isslow-${tag}-linux-x86_64.tar.gz"
+          tar -czf "$tarball" -C "$stage" .
+          hash=$(sha256sum "$tarball" | awk '{print $1}')
+          printf '%s  %s\n' "$hash" "$(basename "$tarball")" > "$tarball.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-asset
+          path: |
+            ${{ runner.temp }}/isslow-*-linux-x86_64.tar.gz
+            ${{ runner.temp }}/isslow-*-linux-x86_64.tar.gz.sha256
+
   release:
+    needs: build-linux
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,8 +96,16 @@ jobs:
 
           ### Install
 
+          Windows:
+
           ```powershell
           irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex
+          ```
+
+          Linux:
+
+          ```bash
+          curl -fsSL https://raw.githubusercontent.com/hyqzz/isSlow/main/install.sh | sh
           ```
 
           Scoop: `scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket` then `scoop install isslow`.
@@ -82,10 +119,19 @@ jobs:
           Set-Content -Path $notes -Value $body -Encoding UTF8
           "NOTES=$notes" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      - name: Download Linux asset
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-asset
+          path: ${{ runner.temp }}/linux-asset
+
       - name: Create GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          gh release create $tag $env:ZIP $env:SHAFILE --title "isSlow $tag" --notes-file $env:NOTES
+          $linuxTar = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'linux-asset') -Filter '*.tar.gz' | Select-Object -First 1
+          if (-not $linuxTar) { throw 'Linux tarball not found' }
+          $linuxSha = "$($linuxTar.FullName).sha256"
+          gh release create $tag $env:ZIP $env:SHAFILE $linuxTar.FullName $linuxSha --title "isSlow $tag" --notes-file $env:NOTES

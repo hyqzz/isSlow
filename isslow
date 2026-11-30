@@ -1,0 +1,50 @@
+#!/bin/sh
+# isSlow launcher for Linux. The display name is isSlow; the command is isslow.
+set -u
+
+SELF=$0
+while [ -L "$SELF" ]; do
+    LINK=$(readlink "$SELF" 2>/dev/null) || break
+    case "$LINK" in
+        /*) SELF=$LINK ;;
+        *) SELF=$(dirname -- "$SELF")/$LINK ;;
+    esac
+done
+DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
+
+PS1=""
+for p in \
+    "$DIR/lib/isslow.ps1" \
+    "$DIR/../lib/isslow.ps1" \
+    "$DIR/../libexec/isslow.ps1" \
+    "$DIR/isslow.ps1"; do
+    if [ -f "$p" ]; then
+        PS1=$p
+        break
+    fi
+done
+if [ -z "$PS1" ]; then
+    echo "isslow: isslow.ps1 not found next to the launcher" >&2
+    exit 1
+fi
+
+PWSH=""
+for p in \
+    "$DIR/runtime/pwsh" \
+    "$DIR/../runtime/pwsh" \
+    "$DIR/../runtime/pwsh/pwsh"; do
+    if [ -x "$p" ]; then
+        PWSH=$p
+        break
+    fi
+done
+if [ -z "$PWSH" ] && command -v pwsh >/dev/null 2>&1; then
+    PWSH=$(command -v pwsh)
+fi
+if [ -z "$PWSH" ]; then
+    echo "isslow: PowerShell 7 (pwsh) is required." >&2
+    echo "Install it from https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-linux" >&2
+    exit 1
+fi
+
+exec "$PWSH" -NoLogo -NoProfile -File "$PS1" "$@"

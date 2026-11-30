@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.3.0 - 2026-11-30
+
+- Linux support with the same dashboard, key bindings, layout, `-Once` and
+  `-Json` output:
+  - CPU usage and per-process CPU from `/proc/stat` and `/proc/<pid>/stat`;
+  - per-core clocks from `cpufreq`, with a P/E topology fallback;
+  - CPU temperature from `hwmon`/`thermal`;
+  - memory and commit charge from `/proc/meminfo`;
+  - GPU summary from `nvidia-smi`, AMD/Intel sysfs, and per-process GPU/VRAM
+    from DRM `fdinfo` (busiest engine, deduplicated by DRM client);
+  - ANSI alternate screen, resize handling and the existing key bindings.
+- Added `install.sh`, `uninstall.sh` and the `isslow` shell launcher for Linux.
+  `install.sh --with-pwsh` can bundle a portable PowerShell 7.
+- JSON snapshots now include `"platform": "windows" | "linux"`.
+- Release workflow publishes a Linux `tar.gz` alongside the Windows zip.
+- Windows behaviour and metrics are unchanged.
+
 ## v3.2.3 - 2026-11-29
 
 - Summary primary values are right-aligned for every row
