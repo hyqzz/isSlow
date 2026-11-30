@@ -114,7 +114,7 @@ jobs:
 
           `{0}` SHA256: `{1}`
           '@
-          $body += ($tail -f $zipName, $hash)
+          $body += "`n`n" + ($tail -f $zipName, $hash)
           $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           Set-Content -Path $notes -Value $body -Encoding UTF8
           "NOTES=$notes" | Out-File -FilePath $env:GITHUB_ENV -Append
@@ -134,4 +134,6 @@ jobs:
           $linuxTar = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'linux-asset') -Filter '*.tar.gz' | Select-Object -First 1
           if (-not $linuxTar) { throw 'Linux tarball not found' }
           $linuxSha = "$($linuxTar.FullName).sha256"
+          $linuxHash = (Get-FileHash $linuxTar.FullName -Algorithm SHA256).Hash.ToLower()
+          Add-Content -Path $env:NOTES -Value "`nLinux ``$($linuxTar.Name)`` SHA256: ``$linuxHash``" -Encoding UTF8
           gh release create $tag $env:ZIP $env:SHAFILE $linuxTar.FullName $linuxSha --title "isSlow $tag" --notes-file $env:NOTES
