@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Please describe the problem first, then the proposed solution.
-        Keep in mind: isSlow is read-only, zero-dependency and does not install a driver or service.
+        Keep in mind: the isSlow monitor is read-only, uses no PowerShell modules, and does not install a driver or service. Linux requires PowerShell 7; optional sensors depend on existing OS/driver interfaces.
   - type: textarea
     id: problem
     attributes:

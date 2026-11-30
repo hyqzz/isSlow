@@ -1,4 +1,4 @@
-# isSlow — Windows terminal system monitor
+# isSlow — Windows & Linux terminal system monitor
 
 [中文](README.zh-CN.md) · English
 
@@ -6,97 +6,66 @@
 [![Release](https://img.shields.io/github/v/release/hyqzz/isSlow)](https://github.com/hyqzz/isSlow/releases)
 [![Downloads](https://img.shields.io/github/downloads/hyqzz/isSlow/total)](https://github.com/hyqzz/isSlow/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE)](#)
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](#install)
+[![Linux](https://img.shields.io/badge/Linux-PowerShell%207-5391FE)](#linux)
 [![Website](https://img.shields.io/badge/website-hyqzz.github.io%2FisSlow-58a6ff)](https://hyqzz.github.io/isSlow/)
 
-> **Task Manager tells you it's busy. isSlow tells you it's slow.**
+> **Task slow? PC slow? Open isSlow.**
 
-![isSlow demo: thermally throttled CPU vs healthy full load](assets/demo.gif)
+![isSlow running with the same monochrome interface on Windows and Linux](assets/demo.gif)
 
-A zero-dependency Windows terminal system monitor that puts **per-logical-processor clocks, CPU/GPU clocks, temperatures, VRAM, commit charge and a process table** on one screen, to answer one question: **is this machine/task heavy, or throttled?**
+isSlow puts **per-logical-processor load and clocks, CPU/GPU clocks and temperatures, VRAM, memory, commit charge and processes** on one terminal screen. It provides clues to distinguish a heavy workload from a machine that may be limited by power, temperature or another resource—without claiming to diagnose every slowdown from one metric.
 
-One PowerShell script. No Python, no driver, no admin, no service. Works in Windows Terminal, conhost, over SSH, and on a phone.
+The dashboard is deliberately **monochrome, aligned and compact**: no color alerts, no decorative graphs, no driver or service installed by the monitor. Use it locally or over SSH, interactively or as JSON for scripts and AI agents. **No color needed to see what matters.**
 
-> **isSlow** is the product name; the command is **`isslow`**. File names, paths, URLs and release assets are lowercase for portability.
-
-If isSlow saves you time, a Star helps other Windows users find it.
-
-## Contents
-
-- [Read it in 3 seconds](#read-it-in-3-seconds)
-- [Why it exists](#why-it-exists)
-- [Features](#features)
-- [Install](#install)
-- [Usage](#usage)
-- [Layout](#layout)
-- [Compared with](#compared-with)
-- [Use cases](#use-cases)
-- [Limitations](#limitations)
-- [FAQ](#faq)
-- [Security & privacy](#security--privacy)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [Changelog](#changelog)
-- [License](#license)
-
-## What's new in 3.2.3
-
-- Summary primary values are right-aligned for every row.
-- The first extra summary field (`Max` clock, memory clock or RAM spec) is right-aligned to its column; temperature and power spacing is unchanged.
-- See [CHANGELOG.md](CHANGELOG.md) for the full history.
-
----
-
-## Read it in 3 seconds
-
-| What you see | What it means |
-|---|---|
-| `CPU 96% 1.10 GHz Max 4.80 GHz 96C` | Not just busy — power/thermal limited |
-| `CPU 94% 4.42 GHz Max 4.80 GHz 68C` | Healthy full load |
-| `GPU 99% 210 MHz Max 3105 MHz` | GPU is not reaching its clock |
-| `COMMIT 95%` | Commit charge near the limit; paging starts |
-| Each logical processor (e.g. `P0..P15` / `E0..E7` on this 8P+8E machine) in a column | Column-major; labels and counts vary by CPU topology |
-
-Healthy vs throttled:
-
-![isSlow terminal dashboard showing a healthy full load: high utilization, high clocks, normal temperature](assets/demo-healthy.png)
-
----
+> **isSlow** is the product name; the command is **`isslow`**. The core monitor is an auditable PowerShell script. Windows PowerShell 5.1 and PowerShell 7 are supported on Windows; Linux requires PowerShell 7.
 
 ## Why it exists
 
-Task Manager only shows utilization. During a build, render, transcode or local LLM run:
+Utilization alone cannot explain performance:
 
-- **90% + 4.6 GHz + 70°C** — the task is heavy, the machine is fine.
-- **90% + 1.1 GHz + 96°C** — the machine is thermally/power limited.
-- **90% + 1.1 GHz + 60°C** — power limit, driver, power policy or scheduling.
+- **High load + reasonable clocks**: the workload is heavy; the CPU readings do not, by themselves, show a clock limitation. Other bottlenecks may still exist.
+- **High load + unusually low clocks + high temperature**: the workload is heavy and the machine may also be thermally or power limited.
+- **High load + unusually low clocks without high temperature**: check power policy, scheduler, driver, virtualization and other constraints.
+- **High COMMIT or VRAM pressure**: memory pressure may contribute to paging, allocation failures or poor throughput.
 
-Utilization alone makes those look identical. isSlow puts clocks and temperatures next to load.
+These are **diagnostic clues, not a universal verdict**. isSlow makes them easy to inspect together, including in a plain SSH session.
 
----
+## Platform support
+
+| Capability | Windows | Linux |
+|---|---|---|
+| Overall and per-logical-processor CPU | PDH / Windows 11 24H2+ Task Manager time formula | `/proc/stat` time deltas |
+| Per-core current clocks | PDH; Windows E-core estimates marked `~` | `cpufreq`, with `/proc/cpuinfo` fallback |
+| Summary CPU Speed | Task Manager `_Total` performance × base | Mean current core frequency; not presented as a Task Manager value |
+| Hybrid topology | P/E labels from Windows topology | Kernel `cpu_core`/`cpu_atom`, with capacity/frequency fallbacks |
+| CPU temperature | LHM when available, otherwise labelled ACPI zone | hwmon/thermal sources |
+| NVIDIA GPU | `nvidia-smi` + WDDM | `nvidia-smi`, including supported process data |
+| AMD / Intel GPU | WDDM utilization and per-process data; extended summary clocks/temp/power currently NVIDIA-only | Driver sysfs/hwmon where exposed; DRM `fdinfo` for supported usage and process data |
+| Process memory | Working set (private + shared) | Resident set size (RSS) |
+| Memory and commit | Windows memory and page-file counters | `/proc/meminfo`, including `Committed_AS` and `CommitLimit` |
+| Interactive dashboard | Win32 console | ANSI terminal |
+| `-Once` / `-Json` / same keys and layout | Yes | Yes |
+
+Missing or inaccessible sensors show `--`/a labelled unavailable state; JSON uses `null` where appropriate. Sensor availability depends on hardware, drivers, permissions and virtualization. WSL can run the dashboard, but may not expose physical-host clocks, temperatures or GPUs.
 
 ## Features
 
-- Per-logical-processor usage and current clock; P/E labels follow the CPU topology (this machine: 8P+8E, P0–P15 are the P-core threads). E cores always use the EBase/`-ECoreBaseMHz` estimate and are marked `~`.
-- CPU Speed (Task Manager metric) / max turbo / temperature; 253-model Intel/AMD turbo library; `-MaxTurboMHz` override.
-- **GPU**: utilization/dedicated VRAM from WDDM (Task Manager metric); current/max core clocks, temperature, power and memory clock from `nvidia-smi`.
-- **Per-process GPU% and VRAM**: GPU% is the busiest WDDM engine (Task Manager metric); VRAM is dedicated memory.
-- Process table: CPU%, working set (private + shared), priority, GPU%, VRAM; sort N/I/P/C/G/M/V, toggle direction, scroll/page/Home/End.
-- 10-cell percentage bars; compact layouts down to 20 columns.
-- CPU Speed/GPU current clock next to load; max clock in the next column with a `Max` label.
-- Process names include `.exe`; `IDLE`, `System` and other pseudo-processes stay unchanged.
-- Alternate-screen rendering: scrolling never pushes the dashboard away; only the process table scrolls.
-- Full-height rendering over SSH.
-- JSON output: `isslow -Json` for scripts, CI and AI agents.
-- Read-only, no network, no telemetry.
-- Direct Win32 console buffer writes; no ANSI/font-width dependency.
-
----
+- **Clear at a glance**: per-core grid, aligned summary and process table in a fixed hierarchy; current clocks sit next to load and `Max` values.
+- **Cross-platform, same experience**: Windows and Linux use the same monochrome ASCII layout, sorting keys, scrolling, `-Once` and versioned JSON schema.
+- **Process insight**: CPU%, memory, priority, GPU% and VRAM where supported; sort by N/I/P/C/G/M/V, reverse direction, scroll and page.
+- **GPU details**: utilization, VRAM, current/max clocks, temperature and power when the platform and driver expose them. Process GPU% uses the busiest supported engine rather than a sum.
+- **Terminal and SSH friendly**: alternate-screen rendering, resize handling, full-height process table and compact layouts down to 20 columns. From a phone, use a terminal/SSH client to view the Windows or Linux host.
+- **Automation ready**: `isslow -Once` for plain text and `isslow -Json` for scripts, CI and AI agents. Snapshots include `"platform": "windows" | "linux"`.
+- **Read-only monitoring**: no telemetry, no network requests by the monitor, no service and no driver installation. Installers only copy files and perform their documented PATH/runtime setup.
 
 ## Install
 
-### One line
+### Windows
+
+Requirements: Windows 10 1709+ / Windows 11; Windows PowerShell 5.1 or PowerShell 7. No administrator rights are required for the standard install.
+
+One line:
 
 ```powershell
 irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex
@@ -108,56 +77,84 @@ Open a new terminal and run:
 isslow
 ```
 
-If `isslow` is not found, open a new terminal so PATH refreshes, or run `%LOCALAPPDATA%\Programs\isslow\bin\isslow.cmd` directly.
+The default root is `%LOCALAPPDATA%\Programs\isslow`; only its `bin\` directory is added to the user PATH. If `isslow` is not found, open a new terminal or run `%LOCALAPPDATA%\Programs\isslow\bin\isslow.cmd` directly.
 
-The default install root is `%LOCALAPPDATA%\Programs\isslow`: commands live in `bin\`, the script and data in `lib\`, and only `bin\` is added to the user PATH.
-
-### Scoop
+Scoop:
 
 ```powershell
 scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket
 scoop install isslow
 ```
 
-Update: `scoop update isslow`.
+Update with `scoop update isslow`.
 
-### Manual
+Manual: download `isslow-v*.zip` from [Releases](https://github.com/hyqzz/isSlow/releases), extract it, run `isslow.cmd`, and verify the SHA256 published with the Release:
 
-1. Download `isslow-v*.zip` from [Releases](https://github.com/hyqzz/isSlow/releases).
-2. Extract anywhere.
-3. Run `isslow.cmd`, or add the folder to PATH and run `isslow`.
-4. Verify SHA256: `Get-FileHash isslow-v*.zip -Algorithm SHA256`.
+```powershell
+Get-FileHash isslow-v*.zip -Algorithm SHA256
+```
 
-### Requirements
-
-- Windows 10 1709+ / Windows 11
-- PowerShell 5.1 or PowerShell 7
-- No admin. NVIDIA GPU clocks/temps require `nvidia-smi` (ships with the driver).
-
-### Uninstall
+Uninstall:
 
 ```powershell
 irm https://raw.githubusercontent.com/hyqzz/isSlow/main/uninstall.ps1 | iex
 ```
 
----
+### Linux
+
+Requirements: Linux with PowerShell 7 (`pwsh`). The installer supports `curl` or `wget`. Standard monitoring needs no root for commonly exposed counters; some process, memory and sensor data can be restricted by system permissions.
+
+One line:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hyqzz/isSlow/main/install.sh | sh
+```
+
+If `pwsh` is not installed, let the installer download and verify a portable PowerShell 7 runtime:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hyqzz/isSlow/main/install.sh | sh -s -- --with-pwsh
+```
+
+The default application directory is `${XDG_DATA_HOME:-$HOME/.local/share}/isslow`, and the command is linked into `${XDG_BIN_HOME:-$HOME/.local/bin}`. Add that bin directory to PATH if necessary.
+
+Homebrew on Linux (installs the PowerShell dependency through the formula):
+
+```bash
+brew install hyqzz/tap/isslow
+```
+
+Upgrade with `brew update && brew upgrade isslow`.
+
+Manual: download the Linux `isslow-v*-linux-x86_64.tar.gz` from [Releases](https://github.com/hyqzz/isSlow/releases), verify its Release SHA256, extract it, and run the included `isslow` launcher with PowerShell 7 available.
+
+Uninstall an installation made in the default directories:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hyqzz/isSlow/main/uninstall.sh | sh
+```
+
+If you used `--add-path` or edited `~/.profile`, remove the marked PATH block manually. Custom installations accept `--install-dir` and `--bin-dir`; see `install.sh -h` and `uninstall.sh -h`.
+
+> Review install scripts before piping them to a shell. Release archives and published SHA256 values are available if you prefer manual installation.
 
 ## Usage
 
-```powershell
-isslow                 # live, 1000 ms
-isslow -Interval 500   # 500 ms
-isslow -Once           # one plain-text frame
-isslow -Json           # one JSON snapshot
-isslow -Version        # version
+```bash
+isslow                    # live dashboard, 1000 ms refresh
+isslow -Interval 500      # refresh every 500 ms
+isslow -Once              # print one plain-text frame
+isslow -Json              # print one JSON snapshot
+isslow -Version           # print version
+isslow -Help              # full built-in help
 ```
 
 ### Keys
 
 | Key | Action |
 |---|---|
-| `N` `I` `P` `C` `G` `M` `V` | Sort by name / PID / priority / CPU / GPU / memory / VRAM; press again to toggle |
-| `↑` `↓` | Scroll the process table only |
+| `N` `I` `P` `C` `G` `M` `V` | Sort by name / PID / priority / CPU / GPU / memory / VRAM; press again to reverse |
+| `↑` `↓` | Scroll the process table |
 | `PgUp` `PgDn` | Page |
 | `Home` `End` | Jump to start / end |
 | `Space` | Pause / resume |
@@ -167,205 +164,139 @@ isslow -Version        # version
 
 | Option | Meaning |
 |---|---|
-| `-Interval <ms>` | Refresh interval, default 1000, min 100 |
+| `-Interval <ms>` | Refresh interval, default 1000, minimum 100 |
 | `-Once` | Print one frame and exit |
 | `-Json` | Print one JSON snapshot and exit |
-| `-Duration <sec>` | Exit after N seconds |
+| `-Duration <sec>` | Exit after N seconds; 0 runs indefinitely |
 | `-Cols <n>` / `-Rows <n>` | Override width/height |
-| `-Sort name\|pid\|prio\|cpu\|gpu\|mem\|vram` | Initial sort |
-| `-Ascending` | Ascending |
-| `-MaxTurboMHz <m>` | Override CPU max turbo |
-| `-ECoreBaseMHz <m>` | E-core base override |
-| `-NoHybrid` | Treat all cores as P-cores |
-| `-NoLhm` | Skip LibreHardwareMonitor probe |
-| `-Log` | Diagnostics to `%LOCALAPPDATA%\isslow\isslow.log` |
-| `-Version` | Version |
+| `-Sort name\|pid\|prio\|cpu\|gpu\|mem\|vram` | Initial process sort |
+| `-Ascending` | Initial ascending order |
+| `-ScrollTo <n>` | Initial process row |
+| `-GpuInterval <ms>` | Minimum GPU sampling interval |
+| `-NoGpu` | Disable GPU collection |
+| `-MaxTurboMHz <m>` | Override maximum CPU clock |
+| `-ECoreBaseMHz <m>` | Windows E-core base override |
+| `-NoHybrid` | Treat all cores as non-hybrid |
+| `-NoLhm` | Skip the Windows LibreHardwareMonitor probe |
+| `-NoVt` | Disable the alternate screen |
+| `-ForceInteractive` | Attempt live mode when redirected |
+| `-ForceClear` | Force clear-screen rendering |
+| `-Compact` | Compact core layout without bars |
+| `-Log` | Write diagnostics to the platform data directory |
+| `-Version` | Print version |
 
-Full help: `isslow -Help`.
+`-NoColor` and `-Ascii` remain for compatibility; output is always monochrome ASCII.
 
 ### JSON
 
-```powershell
-isslow -Json | ConvertFrom-Json
+```bash
+isslow -Json
 ```
 
-Excerpt:
+Excerpt (values are illustrative of the schema, not a benchmark):
 
 ```json
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.2.3",
-  "timestamp": "2026-11-28T12:38:01.4633924+08:00",
+  "version": "3.3.1",
+  "platform": "linux",
+  "timestamp": "2026-11-30T12:00:00.0000000+08:00",
   "cpu": {
-    "name": "12th Gen Intel(R) Core(TM) i7-12800HX",
-    "cores": 16,
-    "threads": 24,
+    "name": "Example CPU",
+    "cores": 8,
+    "threads": 16,
     "usagePercent": 42.1,
     "avgMhz": 3120,
-    "speedMhz": 4180,
+    "speedMhz": 3120,
     "maxTurboMhz": 4800,
     "tempC": 68.4,
-    "tempSource": "ACPI",
+    "tempSource": "hwmon",
     "perCore": [
-      { "label": "P0", "usagePercent": 51.2, "mhz": 4100, "estimated": false }
+      { "label": "C0", "usagePercent": 51.2, "mhz": 4100, "estimated": false }
     ]
   },
-  "gpu": {
-    "name": "NVIDIA GeForce RTX 4070 Laptop GPU",
-    "active": true,
-    "usagePercent": 99,
-    "clockMhz": 210,
-    "maxClockMhz": 3105,
-    "tempC": 82,
-    "powerW": 45,
-    "memoryUsedMB": 7900,
-    "memoryTotalMB": 8188
-  },
-  "memory": { "usedGB": 14.4, "totalGB": 31.7, "percent": 45.4, "ramType": "DDR5", "ramSpeed": 5400 },
-  "commit": { "usedGB": 34.5, "totalGB": 36.5, "percent": 94.5 },
+  "memory": { "usedGB": 14.4, "totalGB": 31.7, "percent": 45.4, "ramType": "", "ramSpeed": null },
+  "commit": { "usedGB": 20.1, "totalGB": 36.5, "percent": 55.1 },
   "processes": [
-    { "name": "ffmpeg.exe", "pid": 5180, "priority": "NORM", "cpuPercent": 88.4, "memoryMB": 640, "gpuPercent": 99, "vramMB": 6963 }
+    { "name": "ffmpeg", "pid": 5180, "priority": "NORM", "cpuPercent": 88.4, "memoryMB": 640, "gpuPercent": null, "vramMB": null }
   ]
 }
 ```
 
----
+Do not infer identical metric semantics across operating systems merely because field names match. In particular, Windows `speedMhz` follows Task Manager Speed, Linux `speedMhz` is mean current core frequency, and process memory is working set on Windows versus RSS on Linux.
 
-## Layout
+## Layout and data sources
 
-```
-Title  CPU model + GPU model + cores/threads + time + process range
-(blank line)
-Cores  column-major, top-to-bottom then left-to-right
-Summary CPU / GPU / VRAM / MEM / COMMIT, columns aligned
-        CPU    Speed (Task Manager metric)   max clock   temperature
-        GPU    current clock   max clock   temperature   power
-        VRAM   used / total    memory clock
-        MEM    used / total    RAM type/speed
-        COMMIT used / limit
-Table  NAME PID PRIO CPU% MEM GPU% VRAM (narrow terminals drop columns by priority; NAME/PID/CPU% stay)
+```text
+Title       CPU model + optional GPU model + cores/threads + time
+Cores       Column-major per-logical-processor load and current clock
+Summary     CPU / GPU / VRAM / MEM / COMMIT, aligned columns
+Processes   NAME PID PRIO CPU% MEM GPU% VRAM, subject to supported sensors and width
+Footer      Sort/scroll/pause/quit help and the current process range
 ```
 
-At narrow widths, secondary summary fields (GPU power/memory clock) are omitted rather than cut mid-value.
+- Windows CPU usage and process CPU use CPU time / (elapsed × logical processors), matching Windows 11 24H2+ Task Manager; older Task Manager builds used `Processor Utility` for overall CPU.
+- Linux CPU usage uses `/proc/stat` deltas, excluding idle and iowait from busy time; process CPU uses `/proc/<pid>/stat` normalized to the machine's logical processors.
+- Windows summary Speed is `_Total % Processor Performance × base`; Linux summary Speed is mean current core frequency. Per-core values remain separate.
+- Windows E-core clocks use EBase estimates and are marked `~`. Linux labels non-hybrid CPUs as `C0...`; hybrid labels use kernel topology when available, with documented capacity/frequency fallbacks.
+- Windows GPU utilization/dedicated VRAM use WDDM and extended clocks/temp/power use `nvidia-smi`. Linux uses `nvidia-smi` or AMD/Intel sysfs/hwmon; supported DRM `fdinfo` data is deduplicated by DRM client and uses the busiest engine for process GPU%.
+- Maximum CPU clock comes from OS frequency tables where available, with `cpu-turbo.json` as a fallback; unknown values show `--`.
+- Linux RAM type/speed is optional and may require root plus `dmidecode`; unavailable details remain blank.
 
-The process range (for example `1-10/410`) is right-aligned on footer line 1; key help wraps to following lines when needed.
+## When to choose something else
 
-### Data sources
+| Tool | Choose it when | How isSlow fits |
+|---|---|---|
+| Task Manager | You want the built-in Windows GUI and general system views | isSlow focuses on a terminal/SSH view with per-core clocks and temperatures beside load |
+| HWiNFO | You need deep sensor coverage | isSlow is not a sensor database or a replacement for comprehensive hardware diagnostics |
+| htop / btop / bottom and similar TUIs | You want rich process management, trees, history, plugins or a tool native to your platform | isSlow focuses on a compact monochrome view of load, clocks, temperatures and processes with the same Windows/Linux experience |
+| `nvidia-smi` | You only need NVIDIA-specific data and controls | isSlow places supported NVIDIA data beside CPU, memory and processes |
 
-- CPU usage and process CPU use the Windows 11 24H2+ Task Manager formula: CPU time / (elapsed × logical processors); older Task Manager builds used `Processor Utility`.
-- Summary CPU Speed = `_Total % Processor Performance × base`, matching Task Manager's Speed. Per-logical-processor clocks are separate; on hybrid CPUs the Speed is higher than the arithmetic mean of all logical processors.
-- Clock = `% Processor Performance × base`; P/non-hybrid cores prefer per-instance PDH `Processor Frequency`; E cores always use the EBase estimate (0.75×P base or `-ECoreBaseMHz`) and are marked `~`.
-- Process CPU% is machine-wide; `MEM` is the working set (private + shared), the project's established metric; it differs from Task Manager's default private working set column.
-- Per-process GPU% is the busiest WDDM engine (Task Manager's GPU column); VRAM is WDDM dedicated memory.
-- GPU utilization/dedicated memory come from WDDM (Task Manager's source); GPU clocks/temps/power come from `nvidia-smi` (first NVIDIA GPU when multiple).
-- CPU temperature from LHM when available, otherwise the ACPI zone.
-- Max turbo from `cpu-turbo.json` (Notebookcheck data, spot-checked against Intel ARK).
-- Metrics Task Manager does not expose (CPU temperature, per-logical-processor clocks, GPU clocks/power/memory clock) remain extended values and are not presented as Task Manager fields.
-
----
-
-## Compared with
-
-| | Task Manager | HWiNFO | nvidia-smi | isSlow |
-|---|---|---|---|---|
-| Terminal / SSH | ❌ | ❌ | ✅ (GPU only) | ✅ |
-| No install / no admin | built-in | install | driver | ✅ one script |
-| Logical CPU clocks | ❌ | ✅ | ❌ | ✅ |
-| CPU temperature | ❌ | ✅ (driver) | ❌ | ✅ (LHM/ACPI) |
-| GPU clocks/temp | limited | ✅ | ✅ | ✅ (NVIDIA) |
-| Process table | ✅ | ❌ | ❌ | ✅ |
-| JSON output | ❌ | ❌ | limited | ✅ |
-
-This is not a replacement for HWiNFO's deep sensor coverage. isSlow is the fastest way to see "is it slow?" in a terminal, especially over SSH/phone.
-
-### Terminal monitors
-
-`pstop`, `wttop`, `htop-win`, `rstop`, `rtop` and similar projects are excellent htop-style monitors. Choose them when you want a rich process manager, trees, colours or history. isSlow deliberately stays narrow: Task Manager-aligned CPU/GPU utilization, clocks, temperatures and throttling, hybrid P/E topology, zero dependencies, SSH/phone support and JSON. They can be used side by side.
-
----
+No “best” monitor fits every job. isSlow is for quickly inspecting performance clues without turning the dashboard into a full administration suite.
 
 ## Use cases
 
-- Builds, renders, transcodes: heavy task vs throttling.
-- Ollama / LM Studio / local LLMs: watch GPU clocks, temperatures and power.
-- Laptops, gaming laptops, Windows handhelds: thermal/power limits.
-- SSH/phone access to a Windows machine without RDP.
-- Scripts, CI and AI agents via `-Json`.
-
----
+- Builds, renders and transcodes that feel slower than expected.
+- Remote Windows or Linux machines over SSH, including from a phone terminal.
+- Laptops and small servers where power or thermal limits may matter.
+- Local AI, GPU compute and other workloads where clocks, VRAM and process activity need to be seen together.
+- Scripts, CI and AI agents that need a versioned JSON snapshot with an explicit platform field.
 
 ## Limitations
 
-- **Windows only** (PDH/Win32).
-- **CPU package temperature** needs a kernel driver; with HVCI it is unavailable and the ACPI zone value is shown (labelled).
-- **E-core clocks are estimated** (`~`).
-- **GPU clocks/temp/power are NVIDIA-only**; per-process GPU/VRAM still works on AMD/Intel.
-- Max turbo is a static model library; unknown models show `--`; override with `-MaxTurboMHz`.
-- Process names use `.exe`; `IDLE`, `System` and pseudo-processes keep their names.
-- Not affiliated with [pretix/slowtop](https://github.com/pretix/slowtop), the PostgreSQL slow-query tool.
-
----
-
-## FAQ
-
-**Is it safe?**  
-Read-only. No system changes, services, drivers, network or telemetry. It writes only caches/logs under `%LOCALAPPDATA%\isslow`.
-
-**Does it need admin?**  
-No. `nvidia-smi` does not need admin either.
-
-**Why ACPI temperature?**  
-With HVCI/driver restrictions the CPU package sensor is unavailable; the ACPI zone value is not the package temperature and is labelled.
-
-**Why no AMD/Intel GPU clocks yet?**  
-There is no universal zero-install Windows CLI; research is ongoing.
-
-**Why `.exe`?**  
-Matches Task Manager/Explorer; pseudo-processes stay unchanged.
-
-**Is this the PostgreSQL tool?**  
-No. That is `pretix/slowtop`; this is a Windows system monitor.
-
----
+- Windows and Linux are supported; macOS is not currently supported.
+- Sensors and process GPU data depend on OS, hardware, drivers and permissions. Missing values are not evidence of zero activity.
+- Windows CPU package temperature may require a driver; under HVCI isSlow may show a labelled ACPI thermal-zone value instead.
+- Windows E-core clocks are estimated (`~`). Linux topology and clock availability vary by kernel and hardware.
+- Windows extended GPU clocks/temp/power currently require NVIDIA. Linux AMD/Intel extended data is available only when the driver exposes the relevant sysfs/hwmon files.
+- Virtual machines, containers and WSL can expose different or incomplete resources from the physical host.
+- A one-screen snapshot provides clues, not proof of a specific root cause. Network, disk, software and scheduling issues may require other tools.
+- isSlow is not affiliated with [pretix/slowtop](https://github.com/pretix/slowtop), the PostgreSQL slow-query tool.
 
 ## Security & privacy
 
-- The monitor makes no network requests.
-- Read-only counters; no registry/service/driver changes.
-- The installer only copies to `%LOCALAPPDATA%\Programs\isslow` and adds only its `bin\` folder to the user PATH.
-- Prefer the Release zip and verify SHA256; review `install.ps1` before piping it to `iex`.
+- The monitor does not make network requests, change power settings, install services or load drivers.
+- The monitor reads OS/driver counters and writes only documented cache/state/log data. Windows uses `%LOCALAPPDATA%\isslow`; Linux optional logs use `${XDG_STATE_HOME:-$HOME/.local/state}/isslow`.
+- Installers need network access to download files. Windows installation copies to `%LOCALAPPDATA%\Programs\isslow` and updates user PATH; Linux installation copies to the XDG directories and can optionally download PowerShell or edit `~/.profile` when `--add-path` is explicitly requested.
+- Prefer Release archives and verify the published SHA256. Review scripts before executing remote content.
 
----
+See [SECURITY.md](SECURITY.md), [FAQ.md](FAQ.md) and [SUPPORT.md](SUPPORT.md).
 
 ## Roadmap
 
-- `-Check` / threshold exit codes for CI and thermal validation
-- AMD / Intel GPU clocks and temperatures
-- Linux / macOS
-- History, alerts, CSV export
-- More localization
-
-See [ROADMAP.md](ROADMAP.md).
-
----
+Near-term work focuses on threshold checks, JSON documentation and more hardware compatibility reports. Linux support, including AMD/Intel driver-backed GPU paths, has already shipped in v3.3.x. See [ROADMAP.md](ROADMAP.md).
 
 ## Contributing
 
-Issues and PRs welcome. Before a PR:
+Issues, hardware reports and PRs are welcome. Before a PR, run `.\tests\isslow.Tests.ps1` on Windows and `pwsh ./tests/isslow.Tests.ps1` on Linux, and check widths 20–200 plus ASCII output. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-```powershell
-.\tests\isslow.Tests.ps1
-```
-
-Also check PowerShell 5.1/7, widths 20–200, and ASCII output. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-If this saves you time, a Star helps; questions and ideas go to Issues or Discussions.
+If isSlow saves you time, a Star helps other users find it. Questions and ideas belong in Issues or Discussions.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) for version history.
+See [CHANGELOG.md](CHANGELOG.md) for release history, including Linux support in v3.3.0 and Linux Intel GPU/installer improvements in v3.3.1.
 
 ## License
 
-MIT © 2026 hyqzz · An [iCodeStar](https://icodestar.net) project.
+MIT © 2026 hyqzz · **Created by hyqzz · An [ICodeStar](https://icodestar.net/) project.**

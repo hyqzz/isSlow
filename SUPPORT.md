@@ -5,7 +5,7 @@
 1. Install the latest [Release](https://github.com/hyqzz/isSlow/releases).
 2. Run:
 
-   ```powershell
+   ```bash
    isslow -Version
    isslow -Once -Cols 100
    isslow -Log
@@ -15,12 +15,18 @@
 
 ## What to include
 
-- Windows version (`winver`) and PowerShell version (`$PSVersionTable`).
-- Terminal or SSH client (Windows Terminal, conhost, VS Code, Termux, ...).
-- CPU and GPU model.
-- The relevant output of `isslow -Once -Cols 100` (redact process names you do not want to share).
-- The tail of `%LOCALAPPDATA%\isslow\isslow.log` if the issue is layout/resizing.
-- Whether HVCI / Memory Integrity is enabled.
+- Operating system and version: Windows `winver`, or Linux distribution/release and kernel (`uname -a`).
+- PowerShell version (`$PSVersionTable`).
+- Terminal or SSH client (Windows Terminal, conhost, VS Code, GNOME Terminal, Termux, ...).
+- CPU and GPU model; on Linux, the relevant driver if known.
+- Whether WSL, a VM, or a container is involved.
+- The relevant output of `isslow -Once -Cols 100` and, for sensor problems, `isslow -Json` with private process data redacted.
+- The log tail if the issue concerns layout, resizing or startup:
+  - Windows: `%LOCALAPPDATA%\isslow\isslow.log`
+  - Linux: `${XDG_STATE_HOME:-$HOME/.local/state}/isslow/isslow.log`
+- On Windows, whether HVCI / Memory Integrity is enabled. On Linux, whether `/proc`, cpufreq, hwmon/thermal or DRM `fdinfo` is accessible to your user.
+
+Do not post private paths, IP addresses, credentials or process names you do not want to share.
 
 ## Where to ask
 

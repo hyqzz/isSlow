@@ -6,14 +6,27 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Please attach the output of `isslow -Once -Cols 100`
-        and the tail of `%LOCALAPPDATA%\isslow\isslow.log` (run with `-Log`).
-  - type: input
-    id: windows
+        Thanks for the report. Please attach `isslow -Once -Cols 100` and the log tail after `isslow -Log`.
+        Windows log: `%LOCALAPPDATA%\isslow\isslow.log`
+        Linux log: `${XDG_STATE_HOME:-$HOME/.local/state}/isslow/isslow.log`
+        Redact private process names, paths, addresses and credentials.
+  - type: dropdown
+    id: platform
     attributes:
-      label: Windows version
-      description: Output of `winver`.
-      placeholder: Windows 11 23H2 (22631.xxxx)
+      label: Platform
+      options:
+        - Windows
+        - Linux (native)
+        - Linux (WSL)
+        - Linux (VM / container)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS / distribution / kernel
+      description: Windows winver, or Linux distribution/release and uname -a.
+      placeholder: Windows 11 24H2 / Ubuntu 24.04, kernel 6.x
     validations:
       required: true
   - type: input
@@ -21,7 +34,7 @@ body:
     attributes:
       label: PowerShell version
       description: Output of `$PSVersionTable.PSVersion`.
-      placeholder: 7.4.6
+      placeholder: 5.1.x / 7.x
     validations:
       required: true
   - type: dropdown
@@ -32,6 +45,7 @@ body:
         - Windows Terminal
         - conhost (powershell.exe / cmd.exe)
         - VS Code terminal
+        - Linux native terminal (GNOME Terminal, Konsole, xterm, ...)
         - SSH client (Termux, iTerm, PuTTY, ...)
         - Other
     validations:
@@ -40,22 +54,22 @@ body:
     id: cpu
     attributes:
       label: CPU
-      placeholder: i7-12800HX
+      placeholder: i7-12800HX / Ryzen 7 7840U
     validations:
       required: true
   - type: input
     id: gpu
     attributes:
-      label: GPU
-      placeholder: RTX 4070 Laptop / Intel UHD / AMD Radeon
+      label: GPU and driver (if relevant)
+      placeholder: RTX 4070 + nvidia-smi / Radeon + amdgpu / Intel + i915
     validations:
       required: true
   - type: checkboxes
     id: hvci
     attributes:
-      label: Memory Integrity (HVCI)
+      label: Windows only — Memory Integrity (HVCI)
       options:
-        - label: Enabled (CPU package temperature will fall back to ACPI)
+        - label: Enabled (CPU package temperature may fall back to ACPI)
   - type: textarea
     id: steps
     attributes:
@@ -75,11 +89,11 @@ body:
     id: output
     attributes:
       label: Output
-      description: Paste `isslow -Once -Cols 100` here. Redact process names if needed.
+      description: Paste `isslow -Once -Cols 100` and, for sensor issues, `isslow -Json`. Redact private data.
       render: text
   - type: textarea
     id: log
     attributes:
       label: Log
-      description: Tail of `%LOCALAPPDATA%\isslow\isslow.log` after `isslow -Log`.
+      description: Relevant log tail from the platform path shown above.
       render: text

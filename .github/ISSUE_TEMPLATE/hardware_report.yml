@@ -1,5 +1,5 @@
 name: Hardware compatibility report
-description: Report what works and what does not on your machine.
+description: Report what works and what does not on your Windows or Linux machine.
 title: "[Hardware]: "
 labels: ["hardware"]
 body:
@@ -7,12 +7,38 @@ body:
     attributes:
       value: |
         This helps build the compatibility matrix. Run `isslow -Once -Cols 120`
-        and `isslow -Json`, then fill in what is shown.
+        and `isslow -Json`, then fill in what is actually shown. Redact private data.
+        WSL/VM/container reports are useful, but please identify them explicitly.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Linux (native)
+        - Linux (WSL)
+        - Linux (VM / container)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS / distribution / kernel
+      placeholder: Windows 11 24H2 / Ubuntu 24.04, kernel 6.x
+    validations:
+      required: true
+  - type: input
+    id: powershell
+    attributes:
+      label: PowerShell version
+      placeholder: 5.1.x / 7.x
+    validations:
+      required: true
   - type: input
     id: model
     attributes:
       label: Machine
-      placeholder: Lenovo Legion / Framework / ROG Ally / desktop
+      placeholder: Lenovo Legion / Framework / ROG Ally / desktop / server
     validations:
       required: true
   - type: input
@@ -25,8 +51,8 @@ body:
   - type: input
     id: gpu
     attributes:
-      label: GPU
-      placeholder: RTX 4070 Laptop / Radeon 780M / Arc
+      label: GPU and driver
+      placeholder: RTX 4070 + nvidia-smi / Radeon 780M + amdgpu / Arc + i915 or xe
     validations:
       required: true
   - type: checkboxes
@@ -36,20 +62,22 @@ body:
       options:
         - label: Per-core usage
         - label: Per-core frequency
+        - label: Hybrid P/E topology labels
         - label: CPU temperature
+        - label: GPU utilization / VRAM
         - label: GPU clocks
-        - label: GPU temperature
-        - label: GPU VRAM / power
+        - label: GPU temperature / power
         - label: Per-process GPU / VRAM
-        - label: SSH / phone rendering
+        - label: SSH / mobile-terminal rendering
+        - label: JSON output and platform field
   - type: textarea
     id: notes
     attributes:
-      label: Notes / wrong values
-      description: Include the `isslow -Once -Cols 120` output if possible.
+      label: Notes / missing or wrong values
+      description: Include `isslow -Once -Cols 120` and relevant JSON if possible. Missing values are useful compatibility data.
       render: text
   - type: input
     id: hvci
     attributes:
-      label: Memory Integrity (HVCI)
-      placeholder: on / off
+      label: Windows only — Memory Integrity (HVCI), if applicable
+      placeholder: on / off / not applicable

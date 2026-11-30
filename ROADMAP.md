@@ -1,32 +1,34 @@
 # Roadmap
 
-No dates. Items move when they are ready and verified.
+No dates. Items move when they are ready and verified. The project deliberately stays focused on clear performance clues rather than becoming a full administration or sensor platform.
 
 ## Shipped
 
-- Per-core usage/clock, P/E split, turbo library, temperatures.
-- GPU model/title, NVIDIA clocks/temps/VRAM/power.
-- Process table with sorting, paging, scrolling, IDLE.
-- Alternate screen, full-height rendering, SSH/phone.
-- 10-cell bars, aligned summary, `Max` label, `.exe` names.
-- `-Once`, `-Json`, `-Version`, one-line installer, CI and releases.
+- Windows and Linux dashboards with the same monochrome ASCII layout, key bindings, `-Once` and versioned JSON output.
+- Per-logical-processor usage/current clocks and hybrid topology labels where the OS exposes them.
+- CPU/GPU clocks, temperatures, VRAM, memory and commit charge, with platform-specific sources and explicit unavailable states.
+- NVIDIA support on both platforms; AMD/Intel WDDM data on Windows and driver-backed sysfs/hwmon/DRM `fdinfo` paths on Linux.
+- Process table with sorting, paging, scrolling, CPU, memory, priority and supported GPU/VRAM data.
+- Win32 and ANSI rendering, alternate screen, resize handling and SSH/mobile-terminal access.
+- Windows and Linux user installers/uninstallers, Release archives with SHA256, Scoop and Linux Homebrew tap.
+- CI on Windows and Linux.
 
 ## Next
 
 - `-Check` with threshold exit codes (load, clock vs max, temperature) for CI and thermal validation.
-- JSON schema documentation and examples for scripts/agents.
-- AMD / Intel GPU clocks, temperature and power where a reliable zero-install source exists.
-- Optional history / CSV export.
-- More terminal layout tests and hardware compatibility reports.
+- Versioned JSON schema documentation and more platform-specific examples for scripts/agents.
+- More native-Linux hardware reports across Intel, AMD and NVIDIA systems; broader GPU/driver compatibility verification.
+- More terminal layout and permission-degradation tests.
 
 ## Later
 
-- Linux / macOS backend with the same diagnostic language.
-- Alerting (desktop notification / exit code) and long-running logs.
-- Localization of the README and messages.
-- Code signing for the installer/launcher, if a certificate is available.
+- Optional history / CSV export if it can remain simple and low-maintenance.
+- macOS backend with the same diagnostic language, only after a reliable implementation exists.
+- Installer/launcher code signing if a certificate is available.
 
 ## Not planned
 
-- Background service, kernel driver, telemetry, accounts or cloud sync.
-- Replacing HWiNFO's full sensor coverage. isSlow is a focused terminal diagnostic, not a sensor database.
+- Background service, telemetry, accounts or cloud sync.
+- Installing a kernel driver solely to expand sensor coverage.
+- Replacing HWiNFO's deep sensor coverage or htop/btop's rich process management.
+- Claiming identical metric semantics across operating systems when the underlying sources differ.
