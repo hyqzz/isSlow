@@ -100,7 +100,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '3.3.0'
+$script:AppVersion = '3.3.1'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 
@@ -939,7 +939,10 @@ function Get-LinuxGpuCard {
             $vram = 0L
             try { $vram = [long]([IO.File]::ReadAllText((Join-Path $dev 'mem_info_vram_total')).Trim()) } catch { }
             $kind = if ($vendor -eq '0x1002') { 'amd' } else { 'intel' }
-            if ($vram -gt $bestVram) { $bestVram = $vram; $best = @{ Kind = $kind; Dev = (Resolve-Path $dev).Path } }
+            if ($vram -gt $bestVram) {
+                $bestVram = $vram
+                $best = @{ Kind = $kind; Dev = (Resolve-Path $dev).Path; Card = (Resolve-Path $c).Path }
+            }
         }
     } catch { }
     return $best
@@ -1153,15 +1156,20 @@ function Update-LinuxNvidiaGpu {
 function Update-LinuxSysfsGpu {
     $dev = $script:GpuSysfs
     if (-not $dev -or -not (Test-Path $dev)) { Reset-Gpu; return }
+    $card = $script:GpuCard
     $g = $script:Gpu
     $g.Name = Get-LinuxGpuName $dev
     if (-not $g.Name) { $g.Name = if ($script:GpuKind -eq 'amd') { 'AMD GPU' } else { 'Intel GPU' } }
     $vramUsed = $null; $vramTotal = $null
-    try { $vramUsed = [double]([IO.File]::ReadAllText((Join-Path $dev 'mem_info_vram_used')).Trim()) / 1MB } catch { }
-    try { $vramTotal = [double]([IO.File]::ReadAllText((Join-Path $dev 'mem_info_vram_total')).Trim()) / 1MB } catch { }
+    foreach ($base in @($dev, $card)) {
+        if (-not $base) { continue }
+        if ($vramUsed -eq $null) { try { $vramUsed = [double]([IO.File]::ReadAllText((Join-Path $base 'mem_info_vram_used')).Trim()) / 1MB } catch { } }
+        if ($vramTotal -eq $null) { try { $vramTotal = [double]([IO.File]::ReadAllText((Join-Path $base 'mem_info_vram_total')).Trim()) / 1MB } catch { } }
+    }
     $g.MemUsed = $vramUsed
     $g.MemTotal = $vramTotal
     $hw = Read-LinuxGpuHwmon $dev
+    if ($hw.Temp -eq $null -and $hw.Power -eq $null -and $card) { $hw = Read-LinuxGpuHwmon $card }
     $g.Temp = $hw.Temp
     $g.Power = $hw.Power
     $util = $null
@@ -1172,9 +1180,17 @@ function Update-LinuxSysfsGpu {
         $g.Clk = $sclk.Cur; $g.MaxClk = $sclk.Max
         $g.MemClk = $mclk.Cur; $g.MaxMemClk = $mclk.Max
     } else {
-        $g.Clk = Read-LinuxSysfsNumber (Join-Path $dev 'gt_cur_freq_mhz')
-        $g.MaxClk = Read-LinuxSysfsNumber (Join-Path $dev 'gt_max_freq_mhz')
-        if ($g.MaxClk -eq $null) { $g.MaxClk = Read-LinuxSysfsNumber (Join-Path $dev 'gt_boost_freq_mhz') }
+        foreach ($base in @($dev, $card)) {
+            if (-not $base) { continue }
+            if ($g.Clk -eq $null) { $g.Clk = Read-LinuxSysfsNumber (Join-Path $base 'gt_cur_freq_mhz') }
+            if ($g.MaxClk -eq $null) { $g.MaxClk = Read-LinuxSysfsNumber (Join-Path $base 'gt_max_freq_mhz') }
+        }
+        if ($g.MaxClk -eq $null) {
+            foreach ($base in @($dev, $card)) {
+                if (-not $base) { continue }
+                if ($g.MaxClk -eq $null) { $g.MaxClk = Read-LinuxSysfsNumber (Join-Path $base 'gt_boost_freq_mhz') }
+            }
+        }
         $g.MemClk = $null; $g.MaxMemClk = $null
     }
     $now = Get-Date
@@ -1502,11 +1518,16 @@ function Initialize-LinuxGpu {
     $script:NvSmi = $null
     $script:GpuKind = 'none'
     $script:GpuSysfs = ''
+    $script:GpuCard = ''
     if ($NoGpu) { return }
     $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
     if ($smi) { $script:NvSmi = $smi.Source; $script:GpuKind = 'nvidia'; return }
     $card = Get-LinuxGpuCard
-    if ($card) { $script:GpuKind = $card.Kind; $script:GpuSysfs = $card.Dev }
+    if ($card) {
+        $script:GpuKind = $card.Kind
+        $script:GpuSysfs = $card.Dev
+        $script:GpuCard = $card.Card
+    }
 }
 
 function Initialize-LinuxCounters {

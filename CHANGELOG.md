@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.3.1 - 2026-11-30
+
+- Intel GPU clocks, temperature and power are read from both
+  `/sys/class/drm/cardN` and `cardN/device` when the kernel exposes them there.
+- `install.sh` cleans up temporary files safely and does not add duplicate
+  `--add-path` entries.
+- Release notes list the Windows and Linux SHA256 values and the Homebrew
+  command.
+
 ## v3.3.0 - 2026-11-30
 
 - Linux support with the same dashboard, key bindings, layout, `-Once` and

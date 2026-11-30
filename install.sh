@@ -124,7 +124,7 @@ install_portable_pwsh() {
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 TMP=$(mktemp -d 2>/dev/null || mktemp -d -t isslow)
-cleanup() { rm -rf "$TMP"; }
+cleanup() { [ -n "$TMP" ] && rm -rf "$TMP"; }
 trap cleanup EXIT INT TERM
 
 SRC=""
@@ -182,12 +182,14 @@ if [ "$NO_PATH" -eq 0 ]; then
             say "  export PATH=\"$BIN_DIR:\$PATH\""
             if [ "$ADD_PATH" -eq 1 ]; then
                 profile="$HOME/.profile"
-                if [ -f "$profile" ]; then cp "$profile" "$profile.isslow-backup"; fi
-                {
-                    printf '\n# isSlow\n'
-                    printf 'case ":$PATH:" in *":%s:"*) ;; *) export PATH="%s:$PATH" ;; esac\n' "$BIN_DIR" "$BIN_DIR"
-                } >> "$profile"
-                say "Added to $profile (backup: $profile.isslow-backup)"
+                if ! grep -q '^# isSlow$' "$profile" 2>/dev/null; then
+                    if [ -f "$profile" ]; then cp "$profile" "$profile.isslow-backup"; fi
+                    {
+                        printf '\n# isSlow\n'
+                        printf 'case ":$PATH:" in *":%s:"*) ;; *) export PATH="%s:$PATH" ;; esac\n' "$BIN_DIR" "$BIN_DIR"
+                    } >> "$profile"
+                    say "Added to $profile (backup: $profile.isslow-backup)"
+                fi
             fi
             ;;
     esac
