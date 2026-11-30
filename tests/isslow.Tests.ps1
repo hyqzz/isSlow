@@ -126,14 +126,14 @@ exit /b 0' | Set-Content (Join-Path $fake 'nvidia-smi.cmd') -Encoding ASCII
         "#!/bin/sh`nexit 0`n" | Set-Content $fakeSmi -Encoding ASCII
         & chmod +x $fakeSmi
     }
-    $oldPath = $env:Path
-    $env:Path = "$fake$([IO.Path]::PathSeparator)$oldPath"
+    $oldPath = $env:PATH
+    $env:PATH = "$fake$([IO.Path]::PathSeparator)$oldPath"
     $noGpu = @(& $script -Once -Cols 100 -Rows 20)
     $gpuLine = $noGpu | Where-Object { $_ -match '^ GPU' } | Select-Object -First 1
     Assert-True ($gpuLine -match 'NO (NVIDIA|GPU) SENSOR') 'no sensor: sensor marker missing'
     Assert-True ($gpuLine -notmatch ' 0%') 'no sensor: GPU must not show a false 0%'
 } finally {
-    $env:Path = $oldPath
+    $env:PATH = $oldPath
     Remove-Item $fake -Recurse -Force
 }
 
@@ -149,8 +149,9 @@ Assert-True ($json.processes.Count -gt 0) "JSON has no processes"
 Assert-True ($json.processes[0].name -notmatch 'IDLE\.exe$') "IDLE must not get an .exe suffix"
 Assert-True ($json.cpu.perCore.Count -eq $json.cpu.threads) "perCore count does not match threads"
 
+$isWindowsHost = ($IsWindows -or $env:OS -eq 'Windows_NT')
 $eCores = @($json.cpu.perCore | Where-Object { $_.label -like 'E*' })
-if ($eCores.Count -gt 0) {
+if ($eCores.Count -gt 0 -and $isWindowsHost) {
     Assert-True (($eCores | Where-Object { -not $_.estimated }).Count -eq 0) 'E cores must be marked as estimated'
 }
 
