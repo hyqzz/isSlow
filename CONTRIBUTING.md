@@ -10,7 +10,7 @@ Thanks for taking a look at isSlow.
 - Preserve platform-specific metric semantics. Matching UI labels or JSON fields must not hide meaningful differences between Windows and Linux sources.
 - Missing sensors and permission failures must degrade honestly; do not turn unknown values into fake zeros.
 - Keep `-Json` schema changes backwards-compatible or bump `schema`.
-- Keep release/install changes separate from monitor changes and test only in temporary directories. Never overwrite the maintainer's Scoop installation.
+- Keep installer changes separate from monitor changes. Test installation and removal in a temporary directory and never overwrite an existing user installation.
 
 ## Before opening a PR
 
@@ -80,7 +80,7 @@ Update all of these together:
 - README/website examples if they mention the version
 - Relevant package metadata and documentation
 
-The existing release workflow publishes the Windows zip and Linux tar.gz with SHA256 values. Verify the existing Scoop and Linux Homebrew channels as applicable; do not edit release channels merely for documentation or promotion work.
+A release includes both the Windows zip and Linux tar.gz with SHA256 values. When a change affects packaging, verify that both archives are produced correctly and document the platforms and hardware tested.
 
 ## Reporting bugs
 

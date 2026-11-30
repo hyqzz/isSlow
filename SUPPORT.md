@@ -37,4 +37,4 @@ Do not post private paths, IP addresses, credentials or process names you do not
 
 ## Response expectations
 
-This is a small project. Best effort, usually within a few days. Please do not ping maintainers repeatedly; a clear reproduction is much more useful.
+This is a small open-source project. Reports are handled on a best-effort basis, usually within a few days. A clear reproduction is the fastest way to get help.

@@ -26,9 +26,7 @@ No dates. Items move when they are ready and verified. The project deliberately 
 - macOS backend with the same diagnostic language, only after a reliable implementation exists.
 - Installer/launcher code signing if a certificate is available.
 
-## Not planned
+## Product boundaries
 
-- Background service, telemetry, accounts or cloud sync.
-- Installing a kernel driver solely to expand sensor coverage.
-- Replacing HWiNFO's deep sensor coverage or htop/btop's rich process management.
-- Claiming identical metric semantics across operating systems when the underlying sources differ.
+- isSlow stays a foreground, read-only monitor: no background service, telemetry, accounts or cloud sync.
+- The project prioritises a clear terminal view over full sensor-database or process-manager coverage.
