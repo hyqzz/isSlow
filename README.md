@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/hyqzz/isSlow)](https://github.com/hyqzz/isSlow/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> **Is the task slow? Is the machine leaving performance unused? Open isSlow.**
+> **Is the task slow? Is the machine slow? Open isSlow.**
 
 ![isSlow comparing load, clocks, memory and active processes in a terminal](assets/demo.png)
 
