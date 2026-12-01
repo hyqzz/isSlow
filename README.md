@@ -10,9 +10,9 @@
 
 ![isSlow comparing load, clocks, memory and active processes in a terminal](assets/demo.png)
 
-isSlow helps you see whether a render, build or other demanding task is genuinely using the machine well—or whether resources and performance are being left unused. It puts **per-core load and real clocks, CPU/GPU temperatures, memory, commit charge and active processes** on one terminal screen.
+isSlow helps you see whether a render, build or other demanding task is genuinely using the machine well—or whether resources and performance are being left unused. It puts **per-core load and current clocks, CPU/GPU temperatures, memory, commit charge and active processes** on one terminal screen. Windows E-core clocks are estimates marked `~`.
 
-Use it to find underused resources or performance limits, adjust the system or task configuration, and then verify the result. The goal is better throughput and shorter completion time, not simply a higher utilization number. isSlow observes and verifies; the configuration changes are what improve performance.
+Use it to spot underused resources and performance limits, make one targeted change, and run the same task again. What matters is shorter completion time and better throughput.
 
 **Windows & Linux · Local terminal or SSH · One command to install · No separate dependency setup**
 
@@ -97,7 +97,7 @@ Compare the same workload before and after each change. A full CPU meter alone d
 
 ## Features
 
-- **The useful signals together** — per-core load beside real clocks, followed by system summaries and a sortable process table.
+- **The useful signals together** — per-core load beside current clocks, followed by system summaries and a sortable process table.
 - **One workflow on Windows and Linux** — the same layout, controls, `-Once` output and versioned JSON schema, with platform-specific metric definitions.
 - **Made for local and SSH terminals** — resize handling, a full-height process table and layouts down to 20 columns.
 - **Simple to run and automate** — no third-party PowerShell modules, database or background service; use `isslow -Once` for one frame or `isslow -Json` for scripts.
@@ -147,7 +147,7 @@ isslow -Version           # version
 | `-Profile` | Write timing diagnostics to the platform temporary directory |
 | `-Version` | Print version |
 
-`-NoColor` and `-Ascii` remain accepted for compatibility. Full help: `isslow -Help`.
+Full help: `isslow -Help`.
 
 </details>
 
@@ -209,21 +209,17 @@ Values illustrate the schema, not a benchmark. Windows `speedMhz` follows Task M
 
 ## Origin
 
-isSlow began during a video render on a machine reached over SSH. While working in an AI coding tool with a terminal UI, I wanted to see whether the render was running fast and could not find a TUI monitor that put the active process, per-core load, real clocks and temperatures together in that workflow. So I built the screen I needed.
+isSlow began during a video render on a machine reached over SSH. While working in an AI coding tool with a terminal UI, I wanted to see whether the render was running fast and could not find a TUI monitor that put the active process, per-core load, current clocks and temperatures together in that workflow. So I built the screen I needed.
 
 [Read the rendering and performance-investigation story](https://hyqzz.github.io/isSlow/case-ssh-rendering.html).
 
 ## Limitations, security and privacy
 
-- Windows and Linux are supported; macOS is not.
-- Sensor availability depends on hardware, drivers, permissions and virtualization. Missing values are not treated as zero.
-- Windows CPU package temperature may require a driver; under HVCI, isSlow may show a labelled ACPI thermal-zone value. Windows E-core clocks are estimates marked `~`.
-- Windows extended GPU clocks, temperature and power are currently NVIDIA-only. Linux AMD/Intel data depends on driver-exposed interfaces.
-- A snapshot provides investigation clues, not a complete performance profile or an automatic root-cause diagnosis.
-- The monitor does not change power settings, install services, load kernel drivers, make network requests or send telemetry. It writes only documented cache, state and optional log data.
-- Installers need network access and make only documented file, PATH and runtime changes. Release archives and SHA256 values are available; review scripts before executing remote content.
+- Supported platforms: Windows and Linux. Sensor availability varies; missing values remain unavailable. On Windows, E-core clocks are estimates marked `~`; extended GPU clocks, temperature and power are NVIDIA-only.
+- Use snapshots alongside completion time or throughput; they provide investigation evidence, not an automatic root-cause diagnosis.
+- Security, files written, and installer network/PATH behavior: see [SECURITY.md](SECURITY.md).
 
-See [FAQ](FAQ.md), [SECURITY.md](SECURITY.md) and [SUPPORT.md](SUPPORT.md).
+See [FAQ](FAQ.md) and [SUPPORT.md](SUPPORT.md).
 
 ## Contributing and license
 

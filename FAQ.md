@@ -2,7 +2,7 @@
 
 ## What is isSlow?
 
-isSlow is a Windows and Linux terminal performance monitor. It brings per-core load and real clocks, CPU/GPU temperatures, memory, commit charge and processes into one screen so you can see whether a task is using the machine well, adjust the system or task configuration, and verify the resulting throughput.
+isSlow is a Windows and Linux terminal performance monitor. It brings per-core load and current clocks, CPU/GPU temperatures, memory, commit charge and processes into one screen so you can see whether a task is using the machine well, adjust the system or task configuration, and verify the resulting throughput.
 
 ## Why is it called isSlow?
 
