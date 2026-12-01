@@ -6,7 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Please attach `isslow -Once -Cols 100` and the log tail after `isslow -Log`.
+        Thanks for the report. Please attach `isslow -Once -Cols 100`.
+        For layout, resizing or startup problems, also include the relevant log tail after `isslow -Log`.
         Windows log: `%LOCALAPPDATA%\isslow\isslow.log`
         Linux log: `${XDG_STATE_HOME:-$HOME/.local/state}/isslow/isslow.log`
         Redact private process names, paths, addresses and credentials.
@@ -56,14 +57,14 @@ body:
       label: CPU
       placeholder: i7-12800HX / Ryzen 7 7840U
     validations:
-      required: true
+      required: false
   - type: input
     id: gpu
     attributes:
       label: GPU and driver (if relevant)
       placeholder: RTX 4070 + nvidia-smi / Radeon + amdgpu / Intel + i915
     validations:
-      required: true
+      required: false
   - type: checkboxes
     id: hvci
     attributes:

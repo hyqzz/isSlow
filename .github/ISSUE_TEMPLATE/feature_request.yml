@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Please describe the problem first, then the proposed solution.
-        Keep in mind: the isSlow monitor is read-only, uses no PowerShell modules, and does not install a driver or service. Linux requires PowerShell 7; optional sensors depend on existing OS/driver interfaces.
+        Keep in mind: isSlow does not change monitored system settings, uses no third-party PowerShell modules, and does not install a driver or background service. The Linux installer handles PowerShell 7 automatically; optional sensors depend on existing OS/driver interfaces.
   - type: textarea
     id: problem
     attributes:
@@ -34,13 +34,10 @@ body:
         - Interactive terminal
         - SSH / phone
         - Scripts / CI
-        - AI agent
+        - Automation / agents
         - Other
-  - type: checkboxes
+  - type: textarea
     id: constraints
     attributes:
-      label: Constraints
-      options:
-        - label: It can be done without admin rights
-        - label: It can be done without a kernel driver
-        - label: It can be done without new dependencies
+      label: Constraints or compatibility concerns (optional)
+      description: Mention any permission, platform, terminal or dependency concerns. Maintainers can help assess implementation requirements.

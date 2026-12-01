@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        This helps build the compatibility matrix. Run `isslow -Once -Cols 120`
+        This helps improve compatibility guidance. Run `isslow -Once -Cols 120`
         and `isslow -Json`, then fill in what is actually shown. Redact private data.
         WSL/VM/container reports are useful, but please identify them explicitly.
   - type: dropdown

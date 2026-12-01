@@ -6,7 +6,7 @@ We want participation in isSlow to be harassment-free for everyone, regardless o
 
 ## Expected behavior
 
-- Be respectful and technical. Critique ideas and code, not people.
+- Be respectful and constructive. Critique ideas and code, not people.
 - Assume good faith; ask for reproduction steps instead of guessing intent.
 - Keep issues and discussions on topic.
 - Respect privacy: redact process names, usernames, paths and hardware serials before posting logs.
@@ -25,7 +25,7 @@ This applies in repository issues, pull requests, discussions, reviews and any p
 
 ## Enforcement
 
-Maintainers may remove comments, close issues, or block accounts for violations. Reports can be sent privately to the maintainer via GitHub. Reports will be reviewed and handled as confidentially as possible.
+Maintainers may remove comments, close issues, or block accounts for violations. Conduct reports can be sent through the private contact options on [ICodeStar's contact page](https://icodestar.net/#contact). Reports will be reviewed and handled as confidentially as possible.
 
 ## Attribution
 

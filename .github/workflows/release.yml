@@ -94,7 +94,7 @@ jobs:
           $hash = (Get-FileHash $env:ZIP -Algorithm SHA256).Hash.ToLower()
           $tail = @'
 
-          ### Install
+          ### Quick start (latest version)
 
           Windows:
 
@@ -102,15 +102,15 @@ jobs:
           irm https://raw.githubusercontent.com/hyqzz/isSlow/main/install.ps1 | iex
           ```
 
-          Linux:
+          Linux (uses existing PowerShell 7 or automatically installs a verified portable copy):
 
           ```bash
           curl -fsSL https://raw.githubusercontent.com/hyqzz/isSlow/main/install.sh | sh
           ```
 
-          Homebrew (Linux): `brew install hyqzz/tap/isslow`.
+          Then run: `isslow`.
 
-          Scoop: `scoop bucket add hyqzz https://github.com/hyqzz/scoop-bucket` then `scoop install isslow`.
+          To install this exact release rather than the latest version, download the matching archive below and use its included installer or launcher. Scoop (Windows) and Homebrew (Linux) are also available as package channels.
 
           ### Checksum
 

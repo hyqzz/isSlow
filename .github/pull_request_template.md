@@ -13,9 +13,9 @@ What problem does it solve? Link an issue if one exists.
 - [ ] Linux PowerShell 7 `pwsh -NoLogo -NoProfile -File ./tests/isslow.Tests.ps1` passes where applicable
 - [ ] `isslow -Once -Cols 20/40/80/120` has no overflow on affected platforms
 - [ ] `-Json` parses and keeps the correct `platform` and schema
-- [ ] Dashboard output is monochrome ASCII (except process names)
+- [ ] Dashboard layout and output constraints are preserved (process names may contain non-ASCII characters)
 - [ ] Affected installer/uninstaller paths were verified in temporary directories only
-- [ ] Screenshot/GIF attached for visible UI changes and matches actual monochrome output
+- [ ] Screenshot/GIF attached for visible UI changes and captured from actual output
 
 ## Environment tested
 

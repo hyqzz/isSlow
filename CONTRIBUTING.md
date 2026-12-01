@@ -5,10 +5,10 @@ Thanks for taking a look at isSlow.
 ## Ground rules
 
 - Keep Windows (PowerShell 5.1 and 7) and Linux (PowerShell 7) support working. macOS is not currently supported.
-- The dashboard is intentionally monochrome ASCII and uses short English abbreviations on both platforms.
+- The current dashboard renderer uses fixed labels, aligned columns and short English abbreviations on both platforms. Preserve its output constraints; process names may contain non-ASCII characters.
 - Do not add module, service or driver requirements to the core monitor. Do not add admin/root requirements for features that already work without them.
 - Preserve platform-specific metric semantics. Matching UI labels or JSON fields must not hide meaningful differences between Windows and Linux sources.
-- Missing sensors and permission failures must degrade honestly; do not turn unknown values into fake zeros.
+- Missing sensors and permission failures must be reported as unavailable; do not turn unknown values into fake zeros.
 - Keep `-Json` schema changes backwards-compatible or bump `schema`.
 - Keep installer changes separate from monitor changes. Test installation and removal in a temporary directory and never overwrite an existing user installation.
 
@@ -47,7 +47,7 @@ Thanks for taking a look at isSlow.
 
 ### Linux
 
-Run on native Linux where hardware/sensor behavior matters. WSL is useful for CLI/layout checks but is not proof of physical-host sensor support.
+Run on native Linux where hardware/sensor behavior matters. WSL is useful for CLI/layout checks but is not proof of physical-host sensor support. The standard installer uses an existing `pwsh` or automatically installs a verified portable copy when it is missing.
 
 ```bash
 pwsh -NoLogo -NoProfile -File ./tests/isslow.Tests.ps1

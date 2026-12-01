@@ -2,7 +2,7 @@
 
 ## What is isSlow?
 
-isSlow is a Windows and Linux terminal system monitor. It brings per-core load and clocks, CPU/GPU temperatures, memory, commit charge and processes into one screen so you can quickly see what deserves attention.
+isSlow is a Windows and Linux terminal performance monitor. It brings per-core load and real clocks, CPU/GPU temperatures, memory, commit charge and processes into one screen so you can see whether a task is using the machine well, adjust the system or task configuration, and verify the resulting throughput.
 
 ## Why is it called isSlow?
 
@@ -10,7 +10,7 @@ The name is the question: is it slow? Running `isslow` should replace a guess wi
 
 ## Does high CPU use mean the computer is slow?
 
-No. A heavy task can use most of the CPU and still run normally. Compare current clocks, maximum clocks, temperature, memory pressure and the active process. High use with unusually low clocks is a reason to investigate further.
+No. A heavy task can use most of the CPU and still run normally, while high utilization alone does not prove good throughput. Compare current clocks, maximum clocks, temperature, memory pressure and the active process, then verify actual completion time or rendering throughput. High use with unusually low clocks is a reason to investigate further.
 
 ## Does a low clock prove throttling?
 
@@ -18,7 +18,7 @@ No. Clock reporting and scheduling vary by hardware, driver, operating system an
 
 ## Is it safe? Does it send data anywhere?
 
-The monitor is read-only and does not change power settings, install services, load kernel drivers or make network requests. It writes only documented cache, state and optional log data. Installers are separate: they need network access, copy files and make only their documented PATH/runtime changes.
+The monitor does not change system or power settings, install services, load kernel drivers, make network requests or send telemetry. It writes only documented cache, state and optional log data. Installers are separate: they need network access, copy files and make only their documented PATH/runtime changes.
 
 ## Does it need administrator or root rights?
 
@@ -26,14 +26,14 @@ The standard installation and common monitoring counters do not. Some data can b
 
 ## Which PowerShell version is required?
 
-- Windows: Windows PowerShell 5.1 or PowerShell 7.
-- Linux: PowerShell 7 (`pwsh`). `install.sh --with-pwsh` can download and verify a portable runtime.
+- Windows: Windows PowerShell 5.1 or PowerShell 7, already included with supported Windows versions.
+- Linux: PowerShell 7 (`pwsh`). The standard installer uses an existing `pwsh` or automatically downloads and verifies a portable runtime when it is missing.
 
-PowerShell is included with supported Windows versions; it is an additional requirement on Linux.
+You do not need to install a runtime separately before running the standard Linux installation command.
 
 ## Why does CPU Speed differ between Windows and Linux?
 
-The layout and field names are shared, but the platform values are kept honest:
+The layout and field names are shared, but each platform's values have explicit definitions:
 
 - Windows summary Speed follows Task Manager: `_Total % Processor Performance × base`.
 - Linux summary Speed is the arithmetic mean of current per-core frequencies.
@@ -61,19 +61,19 @@ It shows `Committed_AS / CommitLimit` from `/proc/meminfo`; it is not simply cur
 
 ## Does it support NVIDIA, AMD and Intel GPUs?
 
-**Windows:** WDDM provides GPU utilization, dedicated VRAM and supported per-process data. Extended summary clocks, temperature and power currently require NVIDIA `nvidia-smi`.
+**Windows:** WDDM provides GPU utilization, dedicated VRAM and supported per-process data. Extended summary clocks, temperature and power are currently available only for NVIDIA through `nvidia-smi`; AMD or Intel users do not need NVIDIA hardware for the WDDM-provided fields.
 
 **Linux:** NVIDIA uses `nvidia-smi`. AMD and Intel use driver-exposed sysfs/hwmon data where available, while supported per-process GPU/VRAM data comes from DRM `fdinfo` or NVIDIA process queries. Intel integrated GPUs may not expose a dedicated VRAM total or memory clocks, and permissions vary.
 
 ## Does it work over SSH or from a phone?
 
-Yes. Use any terminal or SSH client to view the Windows or Linux host. Windows renders through Win32 and Linux through ANSI, both using monochrome ASCII and an alternate screen. A phone acts as a remote terminal client; there is no native Android app.
+Yes. Use any terminal or SSH client to view the Windows or Linux host. The dashboard resizes with the terminal and keeps the process table available while you scroll. A phone acts as a remote terminal client; there is no native Android app.
 
 ## Does it work in WSL, containers and virtual machines?
 
 The dashboard can run, but the visible resources may belong to the virtual environment rather than the physical host. WSL commonly lacks some cpufreq, hwmon and DRM interfaces. Containers add their own CPU and memory visibility and quota rules.
 
-## Can I use it in scripts, CI or an AI agent?
+## Can I use it in scripts, CI or automation?
 
 Yes:
 
@@ -101,9 +101,9 @@ curl -fsSL https://raw.githubusercontent.com/hyqzz/isSlow/main/uninstall.sh | sh
 
 Linux `--add-path` and manual `~/.profile` edits must be removed manually. Custom paths accept `--install-dir` and `--bin-dir`.
 
-## Why are the installers scripts instead of signed binaries?
+## Are the scripts signed, and how do I verify a download?
 
-The core monitor and installers are readable scripts, so users can inspect what will run. Release archives and SHA256 values are provided for manual verification. Review remote scripts before executing them.
+The core monitor and installers are readable scripts, so users can inspect what will run. They are not currently publisher-signed. Release archives include SHA256 values for integrity checking; a checksum does not replace publisher authentication. Review remote scripts before executing them.
 
 ## Something looks wrong. What should I include?
 

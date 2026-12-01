@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Usage question / idea
+  - name: Usage question
     url: https://github.com/hyqzz/isSlow/discussions
-    about: Ask in Discussions instead of opening an issue.
+    about: Ask usage questions in Discussions; use the feature form for concrete proposals.
   - name: Security report
     url: https://github.com/hyqzz/isSlow/security/advisories/new
     about: Report vulnerabilities privately.

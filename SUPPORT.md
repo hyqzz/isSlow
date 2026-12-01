@@ -2,7 +2,7 @@
 
 ## Before opening an issue
 
-1. Install the latest [Release](https://github.com/hyqzz/isSlow/releases).
+1. If it is safe and does not destroy the reproduction environment, check whether the issue still occurs with the latest [Release](https://github.com/hyqzz/isSlow/releases). For installation failures or version-specific bugs, keep the original environment and report that version instead.
 2. Run:
 
    ```bash
@@ -37,4 +37,4 @@ Do not post private paths, IP addresses, credentials or process names you do not
 
 ## Response expectations
 
-This is a small open-source project. Reports are handled on a best-effort basis, usually within a few days. A clear reproduction is the fastest way to get help.
+This is a small open-source project. Reports are handled on a best-effort basis without a guaranteed response time. A clear reproduction is the fastest way to get help.

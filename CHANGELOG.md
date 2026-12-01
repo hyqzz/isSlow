@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `install.sh` now uses an existing PowerShell 7 or automatically downloads,
+  verifies and installs a portable runtime when `pwsh` is missing. The standard
+  Linux installation command is the same in both cases.
+- Public documentation and demos now focus on finding underused performance
+  and verifying actual workload throughput after configuration changes.
+
 ## v3.3.1 - 2026-11-30
 
 - Intel GPU clocks, temperature and power are read from both

@@ -4,7 +4,7 @@ No dates. Items move when they are ready and verified. The project deliberately 
 
 ## Shipped
 
-- Windows and Linux dashboards with the same monochrome ASCII layout, key bindings, `-Once` and versioned JSON output.
+- Windows and Linux dashboards with the same layout, key bindings, `-Once` and versioned JSON output.
 - Per-logical-processor usage/current clocks and hybrid topology labels where the OS exposes them.
 - CPU/GPU clocks, temperatures, VRAM, memory and commit charge, with platform-specific sources and explicit unavailable states.
 - NVIDIA support on both platforms; AMD/Intel WDDM data on Windows and driver-backed sysfs/hwmon/DRM `fdinfo` paths on Linux.
@@ -16,7 +16,7 @@ No dates. Items move when they are ready and verified. The project deliberately 
 ## Next
 
 - `-Check` with threshold exit codes (load, clock vs max, temperature) for CI and thermal validation.
-- Versioned JSON schema documentation and more platform-specific examples for scripts/agents.
+- Versioned JSON schema documentation and more platform-specific examples for scripts and automation.
 - More native-Linux hardware reports across Intel, AMD and NVIDIA systems; broader GPU/driver compatibility verification.
 - More terminal layout and permission-degradation tests.
 
@@ -28,5 +28,5 @@ No dates. Items move when they are ready and verified. The project deliberately 
 
 ## Product boundaries
 
-- isSlow stays a foreground, read-only monitor: no background service, telemetry, accounts or cloud sync.
+- isSlow stays a foreground monitor that does not change system settings: no background service, telemetry, accounts or cloud sync.
 - The project prioritises a clear terminal view over full sensor-database or process-manager coverage.

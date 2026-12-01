@@ -10,14 +10,14 @@
 #   lib/cpu-turbo.json
 # and links the command into ${XDG_BIN_HOME:-$HOME/.local/bin}.
 #
-# Requires PowerShell 7 (pwsh). Use --with-pwsh to download a portable copy.
+# Uses PowerShell 7 (pwsh) when available. If it is missing, the installer
+# automatically downloads and verifies a portable copy in the app directory.
 set -eu
 
 REPO=${REPO:-hyqzz/isSlow}
 BRANCH=${BRANCH:-main}
 APP_DIR=${APP_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/isslow}
 BIN_DIR=${BIN_DIR:-${XDG_BIN_HOME:-$HOME/.local/bin}}
-WITH_PWSH=0
 NO_PATH=0
 ADD_PATH=0
 VERIFY=1
@@ -30,7 +30,6 @@ Usage: install.sh [options]
 Options:
   --install-dir DIR   Application directory (default: XDG data dir/isslow)
   --bin-dir DIR       Directory for the isslow command (default: XDG bin dir)
-  --with-pwsh         Download a portable PowerShell 7 if pwsh is missing
   --no-path           Do not print PATH instructions
   --add-path          Append the bin directory to ~/.profile when missing
   --no-verify         Skip the post-install smoke tests
@@ -44,7 +43,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --install-dir) APP_DIR=$2; shift 2 ;;
         --bin-dir) BIN_DIR=$2; shift 2 ;;
-        --with-pwsh) WITH_PWSH=1; shift ;;
+        --with-pwsh) shift ;; # Compatibility; portable PowerShell is now automatic.
         --no-path) NO_PATH=1; shift ;;
         --add-path) ADD_PATH=1; shift ;;
         --no-verify) VERIFY=0; shift ;;
@@ -103,23 +102,27 @@ install_portable_pwsh() {
     esac
     name="powershell-$PWSH_VERSION-linux-$arch.tar.gz"
     url="https://github.com/PowerShell/PowerShell/releases/download/v$PWSH_VERSION/$name"
+    say "PowerShell 7 was not found; a portable copy will be installed automatically."
     say "Downloading portable PowerShell $PWSH_VERSION ($arch)..."
     download "$url" "$TMP/$name"
-    if download "https://github.com/PowerShell/PowerShell/releases/download/v$PWSH_VERSION/hashes.sha256" "$TMP/hashes.sha256" 2>/dev/null; then
-        if command -v iconv >/dev/null 2>&1; then
-            iconv -f UTF-16LE -t UTF-8 "$TMP/hashes.sha256" 2>/dev/null > "$TMP/hashes.txt" || cp "$TMP/hashes.sha256" "$TMP/hashes.txt"
-        else
-            tr -d '\000' < "$TMP/hashes.sha256" > "$TMP/hashes.txt"
-        fi
-        want=$(grep "$name" "$TMP/hashes.txt" 2>/dev/null | awk '{print $1}' | head -n 1)
-        if [ -n "$want" ]; then
-            got=$(sha256_of "$TMP/$name") || die "sha256sum/shasum is required to verify PowerShell"
-            [ "$want" = "$got" ] || die "PowerShell checksum mismatch"
-        fi
+    download "https://github.com/PowerShell/PowerShell/releases/download/v$PWSH_VERSION/hashes.sha256" "$TMP/hashes.sha256" || die "failed to download PowerShell checksums"
+    if command -v iconv >/dev/null 2>&1; then
+        iconv -f UTF-16LE -t UTF-8 "$TMP/hashes.sha256" 2>/dev/null > "$TMP/hashes.txt" || cp "$TMP/hashes.sha256" "$TMP/hashes.txt"
+    else
+        tr -d '\000' < "$TMP/hashes.sha256" > "$TMP/hashes.txt"
     fi
-    mkdir -p "$APP_DIR/runtime"
-    extract_tar "$TMP/$name" "$APP_DIR/runtime" || die "failed to extract PowerShell"
-    chmod +x "$APP_DIR/runtime/pwsh"
+    want=$(grep "$name" "$TMP/hashes.txt" 2>/dev/null | awk '{print $1}' | head -n 1)
+    [ -n "$want" ] || die "PowerShell checksum entry was not found"
+    got=$(sha256_of "$TMP/$name") || die "sha256sum/shasum is required to verify PowerShell"
+    [ "$want" = "$got" ] || die "PowerShell checksum mismatch"
+
+    runtime_stage="$TMP/runtime"
+    mkdir -p "$runtime_stage"
+    extract_tar "$TMP/$name" "$runtime_stage" || die "failed to extract PowerShell"
+    chmod +x "$runtime_stage/pwsh"
+    mkdir -p "$APP_DIR"
+    rm -rf "$APP_DIR/runtime"
+    mv "$runtime_stage" "$APP_DIR/runtime"
 }
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -145,17 +148,9 @@ fi
 PWSH=""
 if command -v pwsh >/dev/null 2>&1; then
     PWSH=$(command -v pwsh)
-elif [ "$WITH_PWSH" -eq 1 ]; then
+else
     install_portable_pwsh
     PWSH="$APP_DIR/runtime/pwsh"
-else
-    say "PowerShell 7 (pwsh) is required but was not found." >&2
-    say "Install it first:" >&2
-    say "  Ubuntu/Debian: https://learn.microsoft.com/powershell/scripting/install/install-ubuntu" >&2
-    say "  Fedora/RHEL:   https://learn.microsoft.com/powershell/scripting/install/install-rhel" >&2
-    say "  Arch:          sudo pacman -S powershell" >&2
-    say "Or rerun: install.sh --with-pwsh" >&2
-    exit 1
 fi
 
 say "Installing to $APP_DIR"
