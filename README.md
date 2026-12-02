@@ -1,4 +1,6 @@
-# isSlow — Windows & Linux terminal performance monitor
+# isSlow
+
+**Windows / Linux terminal performance monitor**
 
 [Official page](https://icodestar.net/cases/isslow/) · [Documentation](https://hyqzz.github.io/isSlow/) · [中文](README.zh-CN.md)
 

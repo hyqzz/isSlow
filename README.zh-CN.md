@@ -1,4 +1,6 @@
-# isSlow — Windows / Linux 终端性能排查工具
+# isSlow
+
+**Windows / Linux 终端性能排查工具**
 
 [官方网站](https://icodestar.net/cases/isslow/) · [使用文档](https://hyqzz.github.io/isSlow/zh-CN.html) · [English](README.md)
 
