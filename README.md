@@ -169,7 +169,7 @@ Full help: `isslow -Help`.
 | Memory and commit | Windows memory and page-file counters | `/proc/meminfo`, including `Committed_AS` and `CommitLimit` |
 | Terminal rendering | Win32 console | ANSI terminal |
 
-Unavailable sensors are shown as unavailable; JSON uses `null` where appropriate. WSL, virtual machines and containers may expose less than the physical host.
+Unavailable sensors are shown as unavailable; JSON uses `null` where appropriate. On Windows, if WDDM reports no engine utilization for a workload (seen with some CUDA workloads), isSlow uses the `nvidia-smi` utilization instead; per-process `GPU%` then comes from `nvidia-smi pmon`. WSL, virtual machines and containers may expose less than the physical host.
 
 </details>
 

@@ -891,9 +891,48 @@ function Get-NvSmiLine {
     }
 }
 
+# WDDM 引擎利用率取不到时，直接改用 nvidia-smi 的值，不做两路合并。
+# 典型场景：CUDA 负载下 WDDM 的 GPU Engine 计数器 Running Time 不推进。
+# 以显示值为准：WDDM 四舍五入后为 0% 就视为取不到。
+function Resolve-GpuUtilization($WddmValue, $SmiValue) {
+    if ($WddmValue -ne $null -and [double]$WddmValue -ge 0.5) {
+        return @{ Util = [double]$WddmValue; Blind = $false }
+    }
+    $blind = ($SmiValue -ne $null -and [double]$SmiValue -gt 0)
+    return @{ Util = $SmiValue; Blind = $blind }
+}
+
+# 解析 nvidia-smi pmon 输出：pid -> SM 利用率（%）。'-' 表示该采样无活动。
+function ConvertFrom-NvSmiPmon([string[]]$Lines) {
+    $map = @{}
+    foreach ($line in $Lines) {
+        $t = "$line".Trim()
+        if (-not $t -or $t.StartsWith('#')) { continue }
+        $f = $t -split '\s+'
+        if ($f.Count -lt 4) { continue }
+        $procId = 0
+        if (-not [int]::TryParse($f[1], [ref]$procId) -or $procId -le 0) { continue }
+        $sm = 0.0
+        if ($f[3] -eq '-' -or -not [double]::TryParse($f[3], [ref]$sm)) { continue }
+        if ($sm -lt 0) { $sm = 0.0 }
+        if ($sm -gt 100) { $sm = 100.0 }
+        if (-not $map.ContainsKey($procId) -or $sm -gt $map[$procId]) { $map[$procId] = $sm }
+    }
+    return $map
+}
+
+# WDDM 没有可用的进程 GPU 数据时，用 nvidia-smi pmon 的每进程 SM 利用率。
+function Get-NvSmiPmonUtil {
+    if (-not $script:NvSmi) { return @{} }
+    $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 3500
+    if (-not $out) { return @{} }
+    return ConvertFrom-NvSmiPmon ($out -split "`r?`n")
+}
+
 function Reset-Gpu {
     $script:Gpu.Active = $false
     $script:Gpu.Name = ''
+    $script:GpuWddmBlind = $false
     foreach ($k in 'Util', 'Temp', 'Clk', 'MemClk', 'MemUsed', 'MemTotal', 'Power', 'MaxClk', 'MaxMemClk') {
         $script:Gpu[$k] = $null
     }
@@ -1233,6 +1272,8 @@ function Update-Gpu {
 
         # Task Manager's GPU/VRAM come from WDDM, not nvidia-smi. Prefer the
         # adapter with dedicated allocations (the discrete GPU on a laptop).
+        # WDDM 引擎利用率拿不到时保留 nvidia-smi 的值（见 Resolve-GpuUtilization）。
+        $wddmUtil = $null
         try {
             $eng = @{}
             if ($script:CtrGpuEng) { $eng = [SysMonPdh]::Read($script:CtrGpuEng) }
@@ -1265,7 +1306,7 @@ function Update-Gpu {
                         if ($v -gt $maxU) { $maxU = $v }
                     }
                 }
-                $g.Util = $maxU
+                if ($maxU -gt 0) { $wddmUtil = $maxU }
                 foreach ($k in $adapterMem.Keys) {
                     if ($k -match 'luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)_phys' -and $matches[1] -eq $adapterKey) {
                         $g.MemUsed = [double]$adapterMem[$k] / 1MB
@@ -1274,6 +1315,9 @@ function Update-Gpu {
                 }
             }
         } catch { }
+        $resolved = Resolve-GpuUtilization $wddmUtil $g.Util
+        $g.Util = $resolved.Util
+        $script:GpuWddmBlind = $resolved.Blind
     } catch {
         Reset-Gpu
     }
@@ -1845,6 +1889,7 @@ $script:Gpu = @{
     MaxClk = $null; MaxMemClk = $null
 }
 $script:GpuAt = [datetime]::MinValue
+$script:GpuWddmBlind = $false
 $script:TempAt = [datetime]::MinValue
 
 if (-not $script:OnWindows) { Initialize-LinuxCounters }
@@ -2027,6 +2072,12 @@ function Update-ProcessList([double]$TotalUsage) {
                 $gpuByPid[$p] = [Math]::Max($cur, [double]$gpuEng[$k])
             }
         }
+    }
+    if ($script:GpuWddmBlind) {
+        # WDDM 引擎利用率不可用（例如 CUDA 负载下计数器不推进）：
+        # 进程 GPU% 直接改用 nvidia-smi pmon 的 SM 利用率。
+        $pmon = Get-NvSmiPmonUtil
+        if ($pmon.Count -gt 0) { $gpuByPid = $pmon }
     }
     $vramByPid = @{}
     foreach ($k in $gpuMem.Keys) {

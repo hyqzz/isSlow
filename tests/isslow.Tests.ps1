@@ -13,6 +13,32 @@ Assert-True (Test-Path $script) "isslow.ps1 not found at $script"
 $version = (& $script -Version) -join "`n"
 Assert-True ($version -match '^isSlow 3\.3\.1$') "unexpected version output: $version"
 
+# GPU 利用率回退规则与 nvidia-smi pmon 解析（纯函数，不依赖硬件）
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
+foreach ($fnName in 'Resolve-GpuUtilization', 'ConvertFrom-NvSmiPmon') {
+    $def = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true)
+    Assert-True ($null -ne $def) "helper function missing: $fnName"
+    Invoke-Expression $def.Extent.Text
+}
+$r = Resolve-GpuUtilization 45.2 96
+Assert-True ($r.Util -eq 45.2 -and -not $r.Blind) 'GPU util: WDDM value must win when available'
+$r = Resolve-GpuUtilization 0 96
+Assert-True ($r.Util -eq 96 -and $r.Blind) 'GPU util: missing WDDM value must use nvidia-smi'
+$r = Resolve-GpuUtilization 0.4 96
+Assert-True ($r.Util -eq 96 -and $r.Blind) 'GPU util: WDDM value that rounds to 0% must use nvidia-smi'
+$r = Resolve-GpuUtilization $null 12
+Assert-True ($r.Util -eq 12 -and $r.Blind) 'GPU util: absent WDDM counter must use nvidia-smi'
+$r = Resolve-GpuUtilization 0 0
+Assert-True ($r.Util -eq 0 -and -not $r.Blind) 'GPU util: idle GPU must stay idle without fallback'
+$pmon = ConvertFrom-NvSmiPmon @(
+    '# gpu pid type sm mem',
+    '    0  1234  C  94  64  -  -  -  -  llama-server.exe',
+    '    0  5678  C+G  -  -  -  -  -  -  desktop.exe',
+    '    0  1234  C  99   1  -  -  -  -  llama-server.exe'
+)
+Assert-True ($pmon[1234] -eq 99) 'pmon: expected the busiest SM value for a pid'
+Assert-True (-not $pmon.ContainsKey(5678)) 'pmon: dash samples must be skipped'
+
 foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     $lines = @(& $script -Once -Cols $w -Rows 30)
     Assert-True ($lines.Count -eq 30) "width $w produced $($lines.Count) lines, expected 30"

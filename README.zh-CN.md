@@ -169,7 +169,7 @@ isslow -Version           # 输出版本
 | 内存与提交量 | Windows 内存和页面文件计数器 | `/proc/meminfo`，含 `Committed_AS` 和 `CommitLimit` |
 | 终端渲染 | Win32 控制台 | ANSI 终端 |
 
-不可用的传感器会显示为不可用，JSON 在适当字段返回 `null`。WSL、虚拟机和容器可能无法暴露物理主机的完整数据。
+不可用的传感器会显示为不可用，JSON 在适当字段返回 `null`。Windows 上如果 WDDM 没有给出某个负载的引擎利用率（部分 CUDA 负载会出现），isSlow 改用 `nvidia-smi` 的利用率；进程 `GPU%` 则改用 `nvidia-smi pmon`。WSL、虚拟机和容器可能无法暴露物理主机的完整数据。
 
 </details>
 
