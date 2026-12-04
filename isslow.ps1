@@ -910,32 +910,23 @@ function ConvertFrom-NvSmiPmon([string[]]$Lines) {
     return $map
 }
 
-# 解析 nvidia-smi --query-compute-apps=pid,used_memory 输出：pid -> 字节。
-# Windows 上该字段可能为 [N/A]，此时跳过。
-function ConvertFrom-NvSmiComputeApps([string[]]$Lines) {
+# 进程 GPU% 取 WDDM 与 pmon 中较大的值：WDDM 覆盖图形引擎，pmon 覆盖 CUDA。
+function Merge-ProcessGpu($Wddm, $Pmon) {
     $map = @{}
-    foreach ($line in $Lines) {
-        $cols = @("$line" -split ',' | ForEach-Object { $_.Trim() })
-        if ($cols.Count -lt 2) { continue }
-        $procId = 0
-        if (-not [int]::TryParse($cols[0], [ref]$procId) -or $procId -le 0) { continue }
-        $mb = ConvertTo-Num $cols[1]
-        if ($mb -ne $null) { $map[$procId] = [double]$mb * 1MB }
+    foreach ($k in $Wddm.Keys) { $map[$k] = [double]$Wddm[$k] }
+    foreach ($k in $Pmon.Keys) {
+        $v = [double]$Pmon[$k]
+        if (-not $map.ContainsKey($k) -or $v -gt $map[$k]) { $map[$k] = $v }
     }
     return $map
 }
 
-# Windows NVIDIA：进程 GPU%/VRAM 只从 nvidia-smi 读取，不使用 WDDM。
-function Get-NvSmiProcessGpu {
-    $gpu = @{}
-    $vram = @{}
-    if ($script:NvSmi) {
-        $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 3500
-        if ($out) { $gpu = ConvertFrom-NvSmiPmon ($out -split "`r?`n") }
-        $out = Invoke-ShortProcess $script:NvSmi '--query-compute-apps=pid,used_memory --format=csv,noheader,nounits' 2000
-        if ($out) { $vram = ConvertFrom-NvSmiComputeApps ($out -split "`r?`n") }
-    }
-    return @{ Gpu = $gpu; Vram = $vram }
+# nvidia-smi pmon：pid -> SM 利用率（%），用于 CUDA 进程。
+function Get-NvSmiPmon {
+    if (-not $script:NvSmi) { return @{} }
+    $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 3500
+    if (-not $out) { return @{} }
+    return ConvertFrom-NvSmiPmon ($out -split "`r?`n")
 }
 
 function Reset-Gpu {
@@ -1718,7 +1709,7 @@ $script:CtrGpuEng = $null; $script:CtrGpuMem = $null
 try { $script:CtrProcCpu  = [SysMonPdh]::Add($script:Query, '\Process V2(*)\% Processor Time') } catch { }
 try { $script:CtrProcWs   = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Working Set') } catch { }
 try { $script:CtrProcPrio = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Priority Base') } catch { }
-# GPU Process Memory / GPU Engine 只在非 NVIDIA 的 Windows 上使用。
+# GPU Engine / GPU Process Memory：进程图形 GPU% 与专用显存（NVIDIA 的 CUDA 另取 pmon）。
 try { $script:CtrGpuEng   = [SysMonPdh]::Add($script:Query, '\GPU Engine(*)\Utilization Percentage') } catch { }
 try { $script:CtrGpuMem   = [SysMonPdh]::Add($script:Query, '\GPU Process Memory(*)\Dedicated Usage') } catch { }
 
@@ -2012,43 +2003,37 @@ function Update-ProcessList([double]$TotalUsage) {
         $prio = @{}
         if ($script:CtrProcPrio) { $prio = [SysMonPdh]::Read($script:CtrProcPrio) }
         $gpuEng = @{}
+        if ($script:CtrGpuEng) { $gpuEng = [SysMonPdh]::Read($script:CtrGpuEng) }
         $gpuMem = @{}
-        if (-not $script:NvSmi) {
-            # 非 NVIDIA（AMD/Intel）：进程 GPU/VRAM 走 WDDM。
-            if ($script:CtrGpuEng) { $gpuEng = [SysMonPdh]::Read($script:CtrGpuEng) }
-            if ($script:CtrGpuMem) { $gpuMem = [SysMonPdh]::Read($script:CtrGpuMem) }
-        }
+        if ($script:CtrGpuMem) { $gpuMem = [SysMonPdh]::Read($script:CtrGpuMem) }
     } catch {
         return
     }
 
-    if ($script:NvSmi) {
-        # NVIDIA：进程 GPU%/VRAM 只从 nvidia-smi 读取。
-        $nv = Get-NvSmiProcessGpu
-        $gpuByPid = $nv.Gpu
-        $vramByPid = $nv.Vram
-    } else {
-        $gpuByPid = @{}
-        foreach ($k in $gpuEng.Keys) {
-            if ($k -match 'pid_([0-9]+)') {
-                $p = [int]$matches[1]
-                if ($p -gt 0) {
-                    # Task Manager's per-process GPU column is the busiest engine, not the sum.
-                    $cur = 0.0
-                    if ($gpuByPid.ContainsKey($p)) { $cur = $gpuByPid[$p] }
-                    $gpuByPid[$p] = [Math]::Max($cur, [double]$gpuEng[$k])
-                }
+    $gpuByPid = @{}
+    foreach ($k in $gpuEng.Keys) {
+        if ($k -match 'pid_([0-9]+)') {
+            $p = [int]$matches[1]
+            if ($p -gt 0) {
+                # Task Manager's per-process GPU column is the busiest engine, not the sum.
+                $cur = 0.0
+                if ($gpuByPid.ContainsKey($p)) { $cur = $gpuByPid[$p] }
+                $gpuByPid[$p] = [Math]::Max($cur, [double]$gpuEng[$k])
             }
         }
-        $vramByPid = @{}
-        foreach ($k in $gpuMem.Keys) {
-            if ($k -match 'pid_([0-9]+)') {
-                $p = [int]$matches[1]
-                if ($p -gt 0) {
-                    $cur = 0.0
-                    if ($vramByPid.ContainsKey($p)) { $cur = $vramByPid[$p] }
-                    $vramByPid[$p] = $cur + [double]$gpuMem[$k]
-                }
+    }
+    if ($script:NvSmi) {
+        # WDDM 不统计 CUDA 引擎；与 pmon 的 SM 利用率取较大值。
+        $gpuByPid = Merge-ProcessGpu $gpuByPid (Get-NvSmiPmon)
+    }
+    $vramByPid = @{}
+    foreach ($k in $gpuMem.Keys) {
+        if ($k -match 'pid_([0-9]+)') {
+            $p = [int]$matches[1]
+            if ($p -gt 0) {
+                $cur = 0.0
+                if ($vramByPid.ContainsKey($p)) { $cur = $vramByPid[$p] }
+                $vramByPid[$p] = $cur + [double]$gpuMem[$k]
             }
         }
     }

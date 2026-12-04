@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- Windows NVIDIA GPU metrics now come only from `nvidia-smi`: the GPU summary
-  (utilization, clocks, temperature, power and VRAM) and per-process `GPU%`
-  (`pmon`). WDDM is used only for AMD/Intel GPUs. `nvidia-smi` does not expose
-  per-process VRAM on Windows, so that value is unavailable for NVIDIA
-  processes there.
+- Windows NVIDIA GPU summary values (utilization, clocks, temperature, power
+  and VRAM) now come only from `nvidia-smi`, so CUDA workloads no longer show
+  0% when WDDM engine counters do not advance. Per-process `GPU%` is the larger
+  of WDDM engine utilization and `nvidia-smi pmon` SM utilization; per-process
+  VRAM stays on WDDM because `nvidia-smi` does not expose it on Windows.
 - `install.sh` now uses an existing PowerShell 7 or automatically downloads,
   verifies and installs a portable runtime when `pwsh` is missing. The standard
   Linux installation command is the same in both cases.

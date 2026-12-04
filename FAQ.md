@@ -61,7 +61,7 @@ It shows `Committed_AS / CommitLimit` from `/proc/meminfo`; it is not simply cur
 
 ## Does it support NVIDIA, AMD and Intel GPUs?
 
-**Windows:** NVIDIA GPUs use `nvidia-smi` for the GPU summary (utilization, clocks, temperature, power, VRAM) and for per-process `GPU%` (`pmon`). AMD and Intel GPUs use WDDM for utilization and supported per-process data. `nvidia-smi` does not expose per-process VRAM on Windows, so that value is unavailable for NVIDIA processes there. AMD or Intel users do not need NVIDIA hardware for the WDDM-provided fields.
+**Windows:** NVIDIA GPUs use `nvidia-smi` for the GPU summary (utilization, clocks, temperature, power, VRAM) and `pmon` for CUDA per-process `GPU%`. WDDM supplies the graphics-engine `GPU%` and per-process VRAM, because `nvidia-smi` does not expose per-process VRAM on Windows; `GPU%` shows the larger of the two sources. AMD and Intel GPUs use WDDM for utilization and supported per-process data. AMD or Intel users do not need NVIDIA hardware for the WDDM-provided fields.
 
 **Linux:** NVIDIA uses `nvidia-smi`. AMD and Intel use driver-exposed sysfs/hwmon data where available, while supported per-process GPU/VRAM data comes from DRM `fdinfo` or NVIDIA process queries. Intel integrated GPUs may not expose a dedicated VRAM total or memory clocks, and permissions vary.
 

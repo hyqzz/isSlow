@@ -163,13 +163,13 @@ Full help: `isslow -Help`.
 | Summary CPU Speed | Task Manager `_Total` performance × base | Mean current core frequency |
 | Hybrid topology | Windows topology | `cpu_core`/`cpu_atom`, with capacity and frequency fallbacks |
 | CPU temperature | LHM when available, otherwise labelled ACPI zone | hwmon / thermal |
-| NVIDIA GPU | `nvidia-smi` (summary and process data; process VRAM unavailable on Windows) | `nvidia-smi` |
+| NVIDIA GPU | Summary from `nvidia-smi`; per-process `GPU%` from WDDM + `pmon`; per-process VRAM from WDDM | `nvidia-smi` |
 | AMD / Intel GPU | WDDM utilization and process data; extended summary clocks/temp/power are currently NVIDIA-only | Driver-backed sysfs/hwmon; DRM `fdinfo` where supported |
 | Process memory | Working set (private + shared) | RSS |
 | Memory and commit | Windows memory and page-file counters | `/proc/meminfo`, including `Committed_AS` and `CommitLimit` |
 | Terminal rendering | Win32 console | ANSI terminal |
 
-Unavailable sensors are shown as unavailable; JSON uses `null` where appropriate. On Windows, NVIDIA metrics come only from `nvidia-smi`; WDDM is used only for AMD/Intel GPUs. `nvidia-smi` does not expose per-process VRAM on Windows, so that value is unavailable for NVIDIA processes there. WSL, virtual machines and containers may expose less than the physical host.
+Unavailable sensors are shown as unavailable; JSON uses `null` where appropriate. On Windows, NVIDIA summary values (utilization, clocks, temperature, power, VRAM) come only from `nvidia-smi`. Per-process `GPU%` is the larger of WDDM engine utilization and `nvidia-smi pmon` SM utilization; per-process VRAM comes from WDDM because `nvidia-smi` does not expose it on Windows. WSL, virtual machines and containers may expose less than the physical host.
 
 </details>
 

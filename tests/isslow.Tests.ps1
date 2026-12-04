@@ -15,7 +15,7 @@ Assert-True ($version -match '^isSlow 3\.3\.1$') "unexpected version output: $ve
 
 # nvidia-smi 进程数据解析（纯函数，不依赖硬件）
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
-foreach ($fnName in 'ConvertTo-Num', 'ConvertFrom-NvSmiPmon', 'ConvertFrom-NvSmiComputeApps') {
+foreach ($fnName in 'ConvertFrom-NvSmiPmon', 'Merge-ProcessGpu') {
     $def = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true)
     Assert-True ($null -ne $def) "helper function missing: $fnName"
     Invoke-Expression $def.Extent.Text
@@ -28,14 +28,8 @@ $pmon = ConvertFrom-NvSmiPmon @(
 )
 Assert-True ($pmon[1234] -eq 99) 'pmon: expected the busiest SM value for a pid'
 Assert-True (-not $pmon.ContainsKey(5678)) 'pmon: dash samples must be skipped'
-$vram = ConvertFrom-NvSmiComputeApps @(
-    '1234, 2048',
-    '5678, [N/A]',
-    '',
-    'bad, 10'
-)
-Assert-True ($vram[1234] -eq 2048MB) 'compute-apps: expected MiB converted to bytes'
-Assert-True (-not $vram.ContainsKey(5678)) 'compute-apps: N/A rows must be skipped'
+$merged = Merge-ProcessGpu @{ 1 = 0.0; 2 = 80.0 } @{ 1 = 96.0; 3 = 50.0 }
+Assert-True ($merged[1] -eq 96 -and $merged[2] -eq 80 -and $merged[3] -eq 50) 'process GPU: WDDM and pmon must merge by maximum'
 
 foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     $lines = @(& $script -Once -Cols $w -Rows 30)
