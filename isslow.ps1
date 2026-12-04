@@ -891,17 +891,6 @@ function Get-NvSmiLine {
     }
 }
 
-# WDDM 引擎利用率取不到时，直接改用 nvidia-smi 的值，不做两路合并。
-# 典型场景：CUDA 负载下 WDDM 的 GPU Engine 计数器 Running Time 不推进。
-# 以显示值为准：WDDM 四舍五入后为 0% 就视为取不到。
-function Resolve-GpuUtilization($WddmValue, $SmiValue) {
-    if ($WddmValue -ne $null -and [double]$WddmValue -ge 0.5) {
-        return @{ Util = [double]$WddmValue; Blind = $false }
-    }
-    $blind = ($SmiValue -ne $null -and [double]$SmiValue -gt 0)
-    return @{ Util = $SmiValue; Blind = $blind }
-}
-
 # 解析 nvidia-smi pmon 输出：pid -> SM 利用率（%）。'-' 表示该采样无活动。
 function ConvertFrom-NvSmiPmon([string[]]$Lines) {
     $map = @{}
@@ -921,18 +910,37 @@ function ConvertFrom-NvSmiPmon([string[]]$Lines) {
     return $map
 }
 
-# WDDM 没有可用的进程 GPU 数据时，用 nvidia-smi pmon 的每进程 SM 利用率。
-function Get-NvSmiPmonUtil {
-    if (-not $script:NvSmi) { return @{} }
-    $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 3500
-    if (-not $out) { return @{} }
-    return ConvertFrom-NvSmiPmon ($out -split "`r?`n")
+# 解析 nvidia-smi --query-compute-apps=pid,used_memory 输出：pid -> 字节。
+# Windows 上该字段可能为 [N/A]，此时跳过。
+function ConvertFrom-NvSmiComputeApps([string[]]$Lines) {
+    $map = @{}
+    foreach ($line in $Lines) {
+        $cols = @("$line" -split ',' | ForEach-Object { $_.Trim() })
+        if ($cols.Count -lt 2) { continue }
+        $procId = 0
+        if (-not [int]::TryParse($cols[0], [ref]$procId) -or $procId -le 0) { continue }
+        $mb = ConvertTo-Num $cols[1]
+        if ($mb -ne $null) { $map[$procId] = [double]$mb * 1MB }
+    }
+    return $map
+}
+
+# Windows NVIDIA：进程 GPU%/VRAM 只从 nvidia-smi 读取，不使用 WDDM。
+function Get-NvSmiProcessGpu {
+    $gpu = @{}
+    $vram = @{}
+    if ($script:NvSmi) {
+        $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 3500
+        if ($out) { $gpu = ConvertFrom-NvSmiPmon ($out -split "`r?`n") }
+        $out = Invoke-ShortProcess $script:NvSmi '--query-compute-apps=pid,used_memory --format=csv,noheader,nounits' 2000
+        if ($out) { $vram = ConvertFrom-NvSmiComputeApps ($out -split "`r?`n") }
+    }
+    return @{ Gpu = $gpu; Vram = $vram }
 }
 
 function Reset-Gpu {
     $script:Gpu.Active = $false
     $script:Gpu.Name = ''
-    $script:GpuWddmBlind = $false
     foreach ($k in 'Util', 'Temp', 'Clk', 'MemClk', 'MemUsed', 'MemTotal', 'Power', 'MaxClk', 'MaxMemClk') {
         $script:Gpu[$k] = $null
     }
@@ -1269,55 +1277,6 @@ function Update-Gpu {
         $g.MaxClk = ConvertTo-Num $f[8]
         $g.MaxMemClk = ConvertTo-Num $f[9]
         $g.Active = $true
-
-        # Task Manager's GPU/VRAM come from WDDM, not nvidia-smi. Prefer the
-        # adapter with dedicated allocations (the discrete GPU on a laptop).
-        # WDDM 引擎利用率拿不到时保留 nvidia-smi 的值（见 Resolve-GpuUtilization）。
-        $wddmUtil = $null
-        try {
-            $eng = @{}
-            if ($script:CtrGpuEng) { $eng = [SysMonPdh]::Read($script:CtrGpuEng) }
-            $adapterMem = @{}
-            if ($script:CtrGpuAdapterMem) { $adapterMem = [SysMonPdh]::Read($script:CtrGpuAdapterMem) }
-
-            $adapterKey = $null
-            $bestDed = -1.0
-            foreach ($k in $adapterMem.Keys) {
-                if ($k -match 'luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)_phys') {
-                    $v = [double]$adapterMem[$k]
-                    if ($v -gt $bestDed) { $bestDed = $v; $adapterKey = $matches[1] }
-                }
-            }
-            if (-not $adapterKey -or $bestDed -le 0) {
-                $bestU = -1.0
-                foreach ($k in $eng.Keys) {
-                    if ($k -match 'luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)_phys') {
-                        $v = [double]$eng[$k]
-                        if ($v -gt $bestU) { $bestU = $v; $adapterKey = $matches[1] }
-                    }
-                }
-            }
-
-            if ($adapterKey) {
-                $maxU = 0.0
-                foreach ($k in $eng.Keys) {
-                    if ($k -match 'luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)_phys' -and $matches[1] -eq $adapterKey) {
-                        $v = [double]$eng[$k]
-                        if ($v -gt $maxU) { $maxU = $v }
-                    }
-                }
-                if ($maxU -gt 0) { $wddmUtil = $maxU }
-                foreach ($k in $adapterMem.Keys) {
-                    if ($k -match 'luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)_phys' -and $matches[1] -eq $adapterKey) {
-                        $g.MemUsed = [double]$adapterMem[$k] / 1MB
-                        break
-                    }
-                }
-            }
-        } catch { }
-        $resolved = Resolve-GpuUtilization $wddmUtil $g.Util
-        $g.Util = $resolved.Util
-        $script:GpuWddmBlind = $resolved.Blind
     } catch {
         Reset-Gpu
     }
@@ -1755,13 +1714,13 @@ try { $script:CtrFreq = [SysMonPdh]::Add($script:Query, '\Processor Information(
 
 # 进程与每进程 GPU/显存计数器（缺失时不影响其余功能）
 $script:CtrProcCpu = $null; $script:CtrProcWs = $null; $script:CtrProcPrio = $null
-$script:CtrGpuEng = $null; $script:CtrGpuMem = $null; $script:CtrGpuAdapterMem = $null
+$script:CtrGpuEng = $null; $script:CtrGpuMem = $null
 try { $script:CtrProcCpu  = [SysMonPdh]::Add($script:Query, '\Process V2(*)\% Processor Time') } catch { }
 try { $script:CtrProcWs   = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Working Set') } catch { }
 try { $script:CtrProcPrio = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Priority Base') } catch { }
+# GPU Process Memory / GPU Engine 只在非 NVIDIA 的 Windows 上使用。
 try { $script:CtrGpuEng   = [SysMonPdh]::Add($script:Query, '\GPU Engine(*)\Utilization Percentage') } catch { }
 try { $script:CtrGpuMem   = [SysMonPdh]::Add($script:Query, '\GPU Process Memory(*)\Dedicated Usage') } catch { }
-try { $script:CtrGpuAdapterMem = [SysMonPdh]::Add($script:Query, '\GPU Adapter Memory(*)\Dedicated Usage') } catch { }
 
 # PDH 的瞬时值需要足够的采样间隔，间隔过小会返回失真的 100%。
 $script:LastCollect = [datetime]::MinValue
@@ -1889,7 +1848,6 @@ $script:Gpu = @{
     MaxClk = $null; MaxMemClk = $null
 }
 $script:GpuAt = [datetime]::MinValue
-$script:GpuWddmBlind = $false
 $script:TempAt = [datetime]::MinValue
 
 if (-not $script:OnWindows) { Initialize-LinuxCounters }
@@ -2054,39 +2012,43 @@ function Update-ProcessList([double]$TotalUsage) {
         $prio = @{}
         if ($script:CtrProcPrio) { $prio = [SysMonPdh]::Read($script:CtrProcPrio) }
         $gpuEng = @{}
-        if ($script:CtrGpuEng) { $gpuEng = [SysMonPdh]::Read($script:CtrGpuEng) }
         $gpuMem = @{}
-        if ($script:CtrGpuMem) { $gpuMem = [SysMonPdh]::Read($script:CtrGpuMem) }
+        if (-not $script:NvSmi) {
+            # 非 NVIDIA（AMD/Intel）：进程 GPU/VRAM 走 WDDM。
+            if ($script:CtrGpuEng) { $gpuEng = [SysMonPdh]::Read($script:CtrGpuEng) }
+            if ($script:CtrGpuMem) { $gpuMem = [SysMonPdh]::Read($script:CtrGpuMem) }
+        }
     } catch {
         return
     }
 
-    $gpuByPid = @{}
-    foreach ($k in $gpuEng.Keys) {
-        if ($k -match 'pid_([0-9]+)') {
-            $p = [int]$matches[1]
-            if ($p -gt 0) {
-                # Task Manager's per-process GPU column is the busiest engine, not the sum.
-                $cur = 0.0
-                if ($gpuByPid.ContainsKey($p)) { $cur = $gpuByPid[$p] }
-                $gpuByPid[$p] = [Math]::Max($cur, [double]$gpuEng[$k])
+    if ($script:NvSmi) {
+        # NVIDIA：进程 GPU%/VRAM 只从 nvidia-smi 读取。
+        $nv = Get-NvSmiProcessGpu
+        $gpuByPid = $nv.Gpu
+        $vramByPid = $nv.Vram
+    } else {
+        $gpuByPid = @{}
+        foreach ($k in $gpuEng.Keys) {
+            if ($k -match 'pid_([0-9]+)') {
+                $p = [int]$matches[1]
+                if ($p -gt 0) {
+                    # Task Manager's per-process GPU column is the busiest engine, not the sum.
+                    $cur = 0.0
+                    if ($gpuByPid.ContainsKey($p)) { $cur = $gpuByPid[$p] }
+                    $gpuByPid[$p] = [Math]::Max($cur, [double]$gpuEng[$k])
+                }
             }
         }
-    }
-    if ($script:GpuWddmBlind) {
-        # WDDM 引擎利用率不可用（例如 CUDA 负载下计数器不推进）：
-        # 进程 GPU% 直接改用 nvidia-smi pmon 的 SM 利用率。
-        $pmon = Get-NvSmiPmonUtil
-        if ($pmon.Count -gt 0) { $gpuByPid = $pmon }
-    }
-    $vramByPid = @{}
-    foreach ($k in $gpuMem.Keys) {
-        if ($k -match 'pid_([0-9]+)') {
-            $p = [int]$matches[1]
-            if ($p -gt 0) {
-                $cur = 0.0
-                if ($vramByPid.ContainsKey($p)) { $cur = $vramByPid[$p] }
-                $vramByPid[$p] = $cur + [double]$gpuMem[$k]
+        $vramByPid = @{}
+        foreach ($k in $gpuMem.Keys) {
+            if ($k -match 'pid_([0-9]+)') {
+                $p = [int]$matches[1]
+                if ($p -gt 0) {
+                    $cur = 0.0
+                    if ($vramByPid.ContainsKey($p)) { $cur = $vramByPid[$p] }
+                    $vramByPid[$p] = $cur + [double]$gpuMem[$k]
+                }
             }
         }
     }

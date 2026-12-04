@@ -163,13 +163,13 @@ isslow -Version           # 输出版本
 | 汇总 CPU Speed | 任务管理器 `_Total` 性能 × 基频 | 平均当前核心频率 |
 | 混合拓扑 | Windows 拓扑 | `cpu_core`/`cpu_atom`，并提供容量与频率回退 |
 | CPU 温度 | 可用时 LHM，否则显示标注的 ACPI 区域温度 | hwmon / thermal |
-| NVIDIA GPU | `nvidia-smi` + WDDM | `nvidia-smi` |
+| NVIDIA GPU | `nvidia-smi`（汇总与进程数据；Windows 上不提供进程显存） | `nvidia-smi` |
 | AMD / Intel GPU | WDDM 使用率与进程数据；扩展汇总时钟/温度/功耗目前仅 NVIDIA 提供 | 驱动提供的 sysfs/hwmon；支持的 DRM `fdinfo` |
 | 进程内存 | 工作集（私有 + 共享） | RSS |
 | 内存与提交量 | Windows 内存和页面文件计数器 | `/proc/meminfo`，含 `Committed_AS` 和 `CommitLimit` |
 | 终端渲染 | Win32 控制台 | ANSI 终端 |
 
-不可用的传感器会显示为不可用，JSON 在适当字段返回 `null`。Windows 上如果 WDDM 没有给出某个负载的引擎利用率（部分 CUDA 负载会出现），isSlow 改用 `nvidia-smi` 的利用率；进程 `GPU%` 则改用 `nvidia-smi pmon`。WSL、虚拟机和容器可能无法暴露物理主机的完整数据。
+不可用的传感器会显示为不可用，JSON 在适当字段返回 `null`。Windows 上 NVIDIA 指标只从 `nvidia-smi` 读取；WDDM 仅用于 AMD/Intel 显卡。`nvidia-smi` 在 Windows 不提供进程显存，因此 NVIDIA 进程的 VRAM 显示为不可用。WSL、虚拟机和容器可能无法暴露物理主机的完整数据。
 
 </details>
 

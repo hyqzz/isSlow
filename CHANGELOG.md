@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- Windows GPU utilization no longer shows 0% when WDDM engine counters do not
-  advance for a workload (observed with CUDA inference). If the WDDM engine
-  value is unavailable, isSlow uses the `nvidia-smi` utilization for the GPU
-  summary and `nvidia-smi pmon` for per-process `GPU%`; VRAM still comes from
-  WDDM.
+- Windows NVIDIA GPU metrics now come only from `nvidia-smi`: the GPU summary
+  (utilization, clocks, temperature, power and VRAM) and per-process `GPU%`
+  (`pmon`). WDDM is used only for AMD/Intel GPUs. `nvidia-smi` does not expose
+  per-process VRAM on Windows, so that value is unavailable for NVIDIA
+  processes there.
 - `install.sh` now uses an existing PowerShell 7 or automatically downloads,
   verifies and installs a portable runtime when `pwsh` is missing. The standard
   Linux installation command is the same in both cases.
