@@ -11,7 +11,7 @@ function Assert-True {
 Assert-True (Test-Path $script) "isslow.ps1 not found at $script"
 
 $version = (& $script -Version) -join "`n"
-Assert-True ($version -match '^isSlow 3\.3\.1$') "unexpected version output: $version"
+Assert-True ($version -match '^isSlow 3\.3\.2$') "unexpected version output: $version"
 
 # nvidia-smi 进程数据解析（纯函数，不依赖硬件）
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
@@ -159,7 +159,7 @@ $jsonText = (& $script -Json) -join "`n"
 $json = $jsonText | ConvertFrom-Json
 Assert-True ($json.schema -eq 'isslow.snapshot.v1') "unexpected JSON schema"
 Assert-True ($json.name -eq 'isSlow') "unexpected JSON name"
-Assert-True ($json.version -eq '3.3.1') "unexpected JSON version"
+Assert-True ($json.version -eq '3.3.2') "unexpected JSON version"
 Assert-True (@('windows', 'linux') -contains [string]$json.platform) "unexpected JSON platform: $($json.platform)"
 Assert-True ($json.cpu.speedMhz -gt 0) "JSON has no Task Manager-style CPU speed"
 Assert-True ($json.cpu.cores -gt 0) "JSON has no cores"

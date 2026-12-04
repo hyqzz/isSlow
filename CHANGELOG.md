@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.3.2 - 2026-12-04
 
 - Windows NVIDIA GPU summary values (utilization, clocks, temperature, power
   and VRAM) now come only from `nvidia-smi`, so CUDA workloads no longer show

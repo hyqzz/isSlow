@@ -180,7 +180,7 @@ isslow -Version           # 输出版本
 {
   "schema": "isslow.snapshot.v1",
   "name": "isSlow",
-  "version": "3.3.1",
+  "version": "3.3.2",
   "platform": "linux",
   "timestamp": "2026-11-30T12:00:00.0000000+08:00",
   "cpu": {
