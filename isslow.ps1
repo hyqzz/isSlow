@@ -111,6 +111,7 @@ $script:OnMac = (-not $script:OnWindows) -and (-not $script:OnLinux)
 # 仅用于测试/移植验证：允许把 DRM sysfs / proc 根指向假目录。
 $script:DrmRoot = if ($env:ISSLLOW_DRM_ROOT) { $env:ISSLLOW_DRM_ROOT } else { '/sys/class/drm' }
 $script:ProcRoot = if ($env:ISSLLOW_PROC_ROOT) { $env:ISSLLOW_PROC_ROOT } else { '/proc' }
+$script:AsyncGpu = $false
 
 function Get-PlatformDataDir {
     if ($script:OnWindows) {
@@ -877,7 +878,7 @@ function Get-NvSmiLine {
         $psi.RedirectStandardOutput = $true
         $psi.RedirectStandardError = $true
         $p = [System.Diagnostics.Process]::Start($psi)
-        if (-not $p.WaitForExit(2000)) {
+        if (-not $p.WaitForExit(5000)) {
             try { $p.Kill(); $p.WaitForExit(500) } catch { }
             try { $p.Dispose() } catch { }
             return $null
@@ -924,7 +925,7 @@ function Merge-ProcessGpu($Wddm, $Pmon) {
 # nvidia-smi pmon：pid -> SM 利用率（%），用于 CUDA 进程。
 function Get-NvSmiPmon {
     if (-not $script:NvSmi) { return @{} }
-    $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 3500
+    $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 5000
     if (-not $out) { return @{} }
     return ConvertFrom-NvSmiPmon ($out -split "`r?`n")
 }
@@ -961,6 +962,74 @@ function Invoke-ShortProcess {
         $p.Dispose()
         return $out
     } catch { return $null }
+}
+
+# 异步短进程：启动后立即返回，主循环每帧只轮询状态，不等待 nvidia-smi。
+function Start-GpuCapture {
+    param([string]$File, [string]$Arguments, [int]$TimeoutMs = 5000)
+    if (-not $File) { return $null }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $File
+        $psi.Arguments = $Arguments
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        return @{
+            Proc      = $p
+            OutTask   = $p.StandardOutput.ReadToEndAsync()
+            ErrTask   = $p.StandardError.ReadToEndAsync()
+            Started   = Get-Date
+            TimeoutMs = $TimeoutMs
+        }
+    } catch { return $null }
+}
+
+function Get-GpuCaptureResult {
+    param($Capture)
+    if (-not $Capture -or -not $Capture.Proc) { return @{ State = 'failed'; Output = '' } }
+    $p = $Capture.Proc
+    try {
+        if ($p.HasExited) {
+            $out = ''
+            try {
+                if ($Capture.OutTask) {
+                    [void]$Capture.OutTask.Wait(1000)
+                    if ($Capture.OutTask.IsCompleted) { $out = [string]$Capture.OutTask.Result }
+                } else {
+                    $out = $p.StandardOutput.ReadToEnd()
+                }
+            } catch { }
+            try { if ($Capture.ErrTask) { [void]$Capture.ErrTask.Wait(100) } } catch { }
+            try { $p.Dispose() } catch { }
+            return @{ State = 'done'; Output = $out }
+        }
+        $elapsed = ((Get-Date) - $Capture.Started).TotalMilliseconds
+        if ($elapsed -ge $Capture.TimeoutMs) {
+            try { $p.Kill(); [void]$p.WaitForExit(500) } catch { }
+            try { $p.Dispose() } catch { }
+            return @{ State = 'timeout'; Output = '' }
+        }
+    } catch {
+        try { $p.Dispose() } catch { }
+        return @{ State = 'failed'; Output = '' }
+    }
+    return @{ State = 'pending'; Output = '' }
+}
+
+function Stop-GpuCapture {
+    param($Capture)
+    if ($Capture -and $Capture.Proc) {
+        try {
+            if (-not $Capture.Proc.HasExited) {
+                $Capture.Proc.Kill()
+                [void]$Capture.Proc.WaitForExit(500)
+            }
+        } catch { }
+        try { $Capture.Proc.Dispose() } catch { }
+    }
 }
 
 function Get-LinuxGpuCard {
@@ -1133,11 +1202,11 @@ function Read-LinuxDrmUsage {
     return $aggPct
 }
 
-function Update-LinuxNvidiaGpu {
-    $line = Get-NvSmiLine
-    if (-not $line) { Reset-Gpu; return }
-    $f = $line -split ','
-    if ($f.Count -lt 10) { Reset-Gpu; return }
+function Set-GpuFromNvSmiLine {
+    param([string]$Line)
+    if (-not $Line) { Reset-Gpu; return $false }
+    $f = $Line -split ','
+    if ($f.Count -lt 10) { Reset-Gpu; return $false }
     $g = $script:Gpu
     $g.Name = $f[0].Trim()
     $g.Util = ConvertTo-Num $f[1]
@@ -1150,45 +1219,105 @@ function Update-LinuxNvidiaGpu {
     $g.MaxClk = ConvertTo-Num $f[8]
     $g.MaxMemClk = ConvertTo-Num $f[9]
     $g.Active = $true
+    return $true
+}
 
+function ConvertFrom-LinuxNvidiaPmon([string]$Out) {
+    $gpu = @{}
+    if (-not $Out) { return $gpu }
+    foreach ($l in ($Out -split "`r?`n")) {
+        if ($l -match '^\s*#') { continue }
+        $cols = @($l -split '\s+' | Where-Object { $_ -ne '' })
+        if ($cols.Count -lt 6) { continue }
+        $procPid = 0
+        if (-not [int]::TryParse($cols[1], [ref]$procPid)) { continue }
+        if ($procPid -le 0) { continue }
+        $best = 0.0
+        foreach ($idx in 3, 4, 5, 6) {
+            if ($idx -lt $cols.Count) {
+                $v = ConvertTo-Num $cols[$idx]
+                if ($v -ne $null -and $v -gt $best) { $best = [double]$v }
+            }
+        }
+        $gpu[$procPid] = [Math]::Min(100.0, $best)
+    }
+    return $gpu
+}
+
+function ConvertFrom-NvidiaComputeApps([string]$Out) {
+    $vram = @{}
+    if (-not $Out) { return $vram }
+    foreach ($l in ($Out -split "`r?`n")) {
+        $cols = @($l -split ',' | ForEach-Object { $_.Trim() })
+        if ($cols.Count -lt 2) { continue }
+        $procPid = 0
+        if ([int]::TryParse($cols[0], [ref]$procPid) -and $procPid -gt 0) {
+            $mb = ConvertTo-Num $cols[1]
+            if ($mb -ne $null) { $vram[$procPid] = [double]$mb * 1MB }
+        }
+    }
+    return $vram
+}
+
+# 单帧模式（-Once / -Json / 重定向）：同步取一次完整 GPU 数据。
+function Update-LinuxNvidiaGpu {
+    $line = Get-NvSmiLine
+    if (-not (Set-GpuFromNvSmiLine $line)) { return }
     $now = Get-Date
     if (($now - $script:GpuProcAt).TotalSeconds -lt 2) { return }
     $script:GpuProcAt = $now
-    $gpu = @{}
-    $vram = @{}
-    $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 3500
-    if ($out) {
-        foreach ($l in ($out -split "`r?`n")) {
-            if ($l -match '^\s*#') { continue }
-            $cols = @($l -split '\s+' | Where-Object { $_ -ne '' })
-            if ($cols.Count -lt 6) { continue }
-            $procPid = 0
-            if (-not [int]::TryParse($cols[1], [ref]$procPid)) { continue }
-            if ($procPid -le 0) { continue }
-            $best = 0.0
-            foreach ($idx in 3, 4, 5, 6) {
-                if ($idx -lt $cols.Count) {
-                    $v = ConvertTo-Num $cols[$idx]
-                    if ($v -ne $null -and $v -gt $best) { $best = [double]$v }
-                }
-            }
-            $gpu[$procPid] = [Math]::Min(100.0, $best)
+    $out = Invoke-ShortProcess $script:NvSmi 'pmon -c 1 -s um' 5000
+    $script:GpuProc = ConvertFrom-LinuxNvidiaPmon $out
+    $out = Invoke-ShortProcess $script:NvSmi '--query-compute-apps=pid,used_memory --format=csv,noheader,nounits' 5000
+    $script:VramProc = ConvertFrom-NvidiaComputeApps $out
+}
+
+# 实时模式：nvidia-smi 查询、pmon、compute-apps 都在后台进程执行并轮询结果，
+# 不让驱动初始化耗时阻塞渲染和按键；采样值按 nvidia-smi 原样展示。
+function Update-LinuxNvidiaGpuAsync {
+    $now = Get-Date
+
+    if ($script:GpuQueryJob) {
+        $r = Get-GpuCaptureResult $script:GpuQueryJob
+        if ($r.State -eq 'done') {
+            $script:GpuQueryJob = $null
+            $line = @($r.Output -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)[0]
+            [void](Set-GpuFromNvSmiLine $line)
+        } elseif ($r.State -eq 'timeout' -or $r.State -eq 'failed') {
+            $script:GpuQueryJob = $null
+            Reset-Gpu
         }
     }
-    $out = Invoke-ShortProcess $script:NvSmi '--query-compute-apps=pid,used_memory --format=csv,noheader,nounits' 2000
-    if ($out) {
-        foreach ($l in ($out -split "`r?`n")) {
-            $cols = @($l -split ',' | ForEach-Object { $_.Trim() })
-            if ($cols.Count -lt 2) { continue }
-            $procPid = 0
-            if ([int]::TryParse($cols[0], [ref]$procPid) -and $procPid -gt 0) {
-                $mb = ConvertTo-Num $cols[1]
-                if ($mb -ne $null) { $vram[$procPid] = [double]$mb * 1MB }
-            }
+    if (-not $script:GpuQueryJob -and $script:NvSmi -and (($now - $script:GpuAt).TotalMilliseconds -ge $GpuInterval)) {
+        $script:GpuAt = $now
+        $script:GpuQueryJob = Start-GpuCapture $script:NvSmi '--query-gpu=name,utilization.gpu,temperature.gpu,clocks.current.graphics,clocks.current.memory,memory.used,memory.total,power.draw,clocks.max.graphics,clocks.max.memory --format=csv,noheader,nounits' 5000
+        if (-not $script:GpuQueryJob) { Reset-Gpu }
+    }
+
+    if ($script:GpuPmonJob) {
+        $r = Get-GpuCaptureResult $script:GpuPmonJob
+        if ($r.State -eq 'done') {
+            $script:GpuPmonJob = $null
+            $script:GpuProc = ConvertFrom-LinuxNvidiaPmon $r.Output
+        } elseif ($r.State -eq 'timeout' -or $r.State -eq 'failed') {
+            $script:GpuPmonJob = $null
         }
     }
-    $script:GpuProc = $gpu
-    $script:VramProc = $vram
+    if ($script:GpuVramJob) {
+        $r = Get-GpuCaptureResult $script:GpuVramJob
+        if ($r.State -eq 'done') {
+            $script:GpuVramJob = $null
+            $script:VramProc = ConvertFrom-NvidiaComputeApps $r.Output
+        } elseif ($r.State -eq 'timeout' -or $r.State -eq 'failed') {
+            $script:GpuVramJob = $null
+        }
+    }
+    if (-not $script:GpuPmonJob -and -not $script:GpuVramJob -and
+        (($now - $script:GpuProcAt).TotalMilliseconds -ge 2000)) {
+        $script:GpuProcAt = $now
+        $script:GpuPmonJob = Start-GpuCapture $script:NvSmi 'pmon -c 1 -s um' 5000
+        $script:GpuVramJob = Start-GpuCapture $script:NvSmi '--query-compute-apps=pid,used_memory --format=csv,noheader,nounits' 5000
+    }
 }
 
 function Update-LinuxSysfsGpu {
@@ -1243,7 +1372,10 @@ function Update-LinuxSysfsGpu {
 
 function Update-LinuxGpu {
     if ($NoGpu -or $script:GpuKind -eq 'none') { Reset-Gpu; return }
-    if ($script:GpuKind -eq 'nvidia') { Update-LinuxNvidiaGpu }
+    if ($script:GpuKind -eq 'nvidia') {
+        if ($script:AsyncGpu) { Update-LinuxNvidiaGpuAsync }
+        else { Update-LinuxNvidiaGpu }
+    }
     else { Update-LinuxSysfsGpu }
 }
 
@@ -1839,6 +1971,9 @@ $script:Gpu = @{
     MaxClk = $null; MaxMemClk = $null
 }
 $script:GpuAt = [datetime]::MinValue
+$script:GpuQueryJob = $null
+$script:GpuPmonJob = $null
+$script:GpuVramJob = $null
 $script:TempAt = [datetime]::MinValue
 
 if (-not $script:OnWindows) { Initialize-LinuxCounters }
@@ -2104,7 +2239,12 @@ function Get-Snapshot {
     $script:Prof.reads += $__sw.Elapsed.TotalMilliseconds
 
     $now = Get-Date
-    if (($now - $script:GpuAt).TotalMilliseconds -ge $GpuInterval) {
+    $asyncNvGpu = (-not $script:OnWindows) -and $script:AsyncGpu -and $script:GpuKind -eq 'nvidia'
+    if ($asyncNvGpu) {
+        $__sw.Restart()
+        Update-Gpu
+        $script:Prof.gpu += $__sw.Elapsed.TotalMilliseconds
+    } elseif (($now - $script:GpuAt).TotalMilliseconds -ge $GpuInterval) {
         $__sw.Restart()
         Update-Gpu
         $script:Prof.gpu += $__sw.Elapsed.TotalMilliseconds
@@ -2972,6 +3112,12 @@ if ($Log) {
 }
 
 function Close-Resources {
+    foreach ($cap in @($script:GpuQueryJob, $script:GpuPmonJob, $script:GpuVramJob)) {
+        if ($cap) { Stop-GpuCapture $cap }
+    }
+    $script:GpuQueryJob = $null
+    $script:GpuPmonJob = $null
+    $script:GpuVramJob = $null
     if ($script:OnWindows -and $script:Query -ne [IntPtr]::Zero) {
         try { [SysMonPdh]::Close($script:Query) } catch { }
         $script:Query = [IntPtr]::Zero
@@ -3170,6 +3316,18 @@ try {
         } catch { $script:AltScreenActive = $false }
     }
     Set-ConsoleCursor $false
+
+    # 实时模式启动时取一次同步样本，确保首帧有完整 GPU 数据；之后全部异步轮询。
+    if (-not $script:OnWindows -and $script:GpuKind -eq 'nvidia' -and -not $NoGpu) {
+        try {
+            $__swPrime = [Diagnostics.Stopwatch]::StartNew()
+            $primeAt = Get-Date
+            Update-Gpu
+            $script:Prof.gpu += $__swPrime.Elapsed.TotalMilliseconds
+            $script:GpuAt = $primeAt
+        } catch { }
+    }
+    $script:AsyncGpu = $true
 
     $last = $null
     $paused = $false

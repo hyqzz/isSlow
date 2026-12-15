@@ -15,11 +15,12 @@ Assert-True ($version -match '^isSlow 3\.3\.2$') "unexpected version output: $ve
 
 # nvidia-smi 进程数据解析（纯函数，不依赖硬件）
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
-foreach ($fnName in 'ConvertFrom-NvSmiPmon', 'Merge-ProcessGpu') {
+foreach ($fnName in 'ConvertFrom-NvSmiPmon', 'Merge-ProcessGpu', 'ConvertFrom-LinuxNvidiaPmon', 'ConvertFrom-NvidiaComputeApps', 'ConvertTo-Num') {
     $def = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true)
     Assert-True ($null -ne $def) "helper function missing: $fnName"
     Invoke-Expression $def.Extent.Text
 }
+$script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $pmon = ConvertFrom-NvSmiPmon @(
     '# gpu pid type sm mem',
     '    0  1234  C  94  64  -  -  -  -  llama-server.exe',
@@ -30,6 +31,15 @@ Assert-True ($pmon[1234] -eq 99) 'pmon: expected the busiest SM value for a pid'
 Assert-True (-not $pmon.ContainsKey(5678)) 'pmon: dash samples must be skipped'
 $merged = Merge-ProcessGpu @{ 1 = 0.0; 2 = 80.0 } @{ 1 = 96.0; 3 = 50.0 }
 Assert-True ($merged[1] -eq 96 -and $merged[2] -eq 80 -and $merged[3] -eq 50) 'process GPU: WDDM and pmon must merge by maximum'
+$linuxPmon = ConvertFrom-LinuxNvidiaPmon (@(
+    '# gpu pid type sm mem enc dec',
+    '    0  1234  C  70  20  10   5  python',
+    '    0     -  C   -   -   -   -  idle'
+) -join "`n")
+Assert-True ($linuxPmon[1234] -eq 70) 'linux pmon: expected the busiest engine value for a pid'
+Assert-True ($linuxPmon.Count -eq 1) 'linux pmon: non-pid samples must be skipped'
+$linuxVram = ConvertFrom-NvidiaComputeApps (@('1234, 512', '5678, 1024') -join "`n")
+Assert-True ($linuxVram[1234] -eq 512MB -and $linuxVram[5678] -eq 1024MB) 'linux compute-apps: VRAM map mismatch'
 
 foreach ($w in @(20, 30, 40, 51, 52, 53, 60, 70, 80, 100, 120, 160, 200)) {
     $lines = @(& $script -Once -Cols $w -Rows 30)
@@ -153,6 +163,59 @@ exit /b 0' | Set-Content (Join-Path $fake 'nvidia-smi.cmd') -Encoding ASCII
 } finally {
     $env:PATH = $oldPath
     Remove-Item $fake -Recurse -Force
+}
+
+# 假 nvidia-smi 返回一条真实格式数据：isSlow 必须原样展示（不跳过首次采样、不改写功率）。
+$fake2 = Join-Path ([IO.Path]::GetTempPath()) ('isslow-fake-gpu-data-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $fake2 | Out-Null
+try {
+    $fakeCsv = 'NVIDIA GeForce RTX 4070 Laptop GPU, 5, 50, 1500, 8001, 100, 8192, 590.01, 3105, 8001'
+    if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+        "@echo off`r`necho $fakeCsv`r`nexit /b 0" | Set-Content (Join-Path $fake2 'nvidia-smi.cmd') -Encoding ASCII
+    } else {
+        $fakeSmi2 = Join-Path $fake2 'nvidia-smi'
+        "#!/bin/sh`necho `"$fakeCsv`"`nexit 0`n" | Set-Content $fakeSmi2 -Encoding ASCII
+        & chmod +x $fakeSmi2
+    }
+    $oldPath2 = $env:PATH
+    $env:PATH = "$fake2$([IO.Path]::PathSeparator)$oldPath2"
+    try {
+        $fakeJson = (& $script -Json) -join "`n" | ConvertFrom-Json
+        Assert-True ($fakeJson.gpu.active -eq $true) 'fake data: GPU should be active'
+        Assert-True ($fakeJson.gpu.name -eq 'NVIDIA GeForce RTX 4070 Laptop GPU') 'fake data: GPU name mismatch'
+        Assert-True ([Math]::Abs([double]$fakeJson.gpu.powerW - 590.01) -le 0.06) "fake data: power must be shown as-is, got $($fakeJson.gpu.powerW)"
+        $fakeOnce = @(& $script -Once -Cols 100 -Rows 20)
+        $fakeGpuLine = $fakeOnce | Where-Object { $_ -match '^ GPU' } | Select-Object -First 1
+        Assert-True ($fakeGpuLine -match '590\.0\s*W') "fake data: one-shot frame must show 590.0 W, got: $fakeGpuLine"
+        Assert-True ($fakeGpuLine -notmatch 'NO (NVIDIA|GPU) SENSOR') 'fake data: GPU line unexpectedly marked as no sensor'
+    } finally {
+        $env:PATH = $oldPath2
+    }
+} finally {
+    Remove-Item $fake2 -Recurse -Force
+}
+
+# 异步采集：启动慢进程不能阻塞调用方，完成后再取结果（仅在 Linux 上测 shell 脚本）。
+if (-not ($IsWindows -or $env:OS -eq 'Windows_NT')) {
+    foreach ($fnName in 'Start-GpuCapture', 'Get-GpuCaptureResult', 'Stop-GpuCapture') {
+        $def = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true)
+        Assert-True ($null -ne $def) "async helper missing: $fnName"
+        Invoke-Expression $def.Extent.Text
+    }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $cap = Start-GpuCapture '/bin/sh' '-c "sleep 0.6; echo slow-ok"' 5000
+    $startMs = $sw.ElapsedMilliseconds
+    Assert-True ($null -ne $cap) 'async capture: failed to start'
+    Assert-True ($startMs -lt 400) "async capture: start blocked for ${startMs}ms"
+    $deadline = (Get-Date).AddSeconds(5)
+    $res = @{ State = 'pending'; Output = '' }
+    while ((Get-Date) -lt $deadline) {
+        $res = Get-GpuCaptureResult $cap
+        if ($res.State -ne 'pending') { break }
+        Start-Sleep -Milliseconds 50
+    }
+    Assert-True ($res.State -eq 'done') "async capture: expected done, got $($res.State)"
+    Assert-True ($res.Output -match 'slow-ok') 'async capture: output not captured'
 }
 
 $jsonText = (& $script -Json) -join "`n"
