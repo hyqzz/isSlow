@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.3.3 - 2026-12-16
 
 - Windows GPU summaries now cover every detected GPU: NVIDIA GPUs come from
   one `nvidia-smi` query per frame (all lines, not only the first), and
