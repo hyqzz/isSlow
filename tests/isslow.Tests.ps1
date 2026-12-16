@@ -15,12 +15,49 @@ Assert-True ($version -match '^isSlow 3\.3\.2$') "unexpected version output: $ve
 
 # nvidia-smi 进程数据解析（纯函数，不依赖硬件）
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
-foreach ($fnName in 'ConvertFrom-NvSmiPmon', 'Merge-ProcessGpu', 'ConvertFrom-LinuxNvidiaPmon', 'ConvertFrom-NvidiaComputeApps', 'ConvertTo-Num') {
+foreach ($fnName in 'ConvertTo-Num', 'ConvertFrom-NvSmiPmon', 'Merge-ProcessGpu', 'ConvertFrom-LinuxNvidiaPmon', 'ConvertFrom-NvidiaComputeApps',
+    'ConvertFrom-NvSmiLines', 'Get-WddmAdapterUtil', 'Get-WddmAdapterMemory',
+    'New-GpuRecord', 'Get-GpuShortName', 'Get-DisplayGpus', 'Get-SummaryRowCount') {
     $def = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true)
     Assert-True ($null -ne $def) "helper function missing: $fnName"
     Invoke-Expression $def.Extent.Text
 }
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
+
+$nvLines = @(
+    'NVIDIA GeForce RTX 4070, 5, 50, 1500, 8001, 100, 8192, 590.01, 3105, 8001',
+    'NVIDIA GeForce RTX 4080, 33, 61, 2100, 9001, 2048, 16376, 120.5, 2505, 9001'
+)
+$parsedNv = @(ConvertFrom-NvSmiLines $nvLines)
+Assert-True ($parsedNv.Count -eq 2) 'nvidia csv: expected one entry per GPU line'
+Assert-True ($parsedNv[1].Name -eq 'NVIDIA GeForce RTX 4080' -and $parsedNv[1].Util -eq 33 -and $parsedNv[1].Power -eq 120.5) 'nvidia csv: second GPU fields mismatch'
+Assert-True (@(ConvertFrom-NvSmiLines @('too,few,fields')).Count -eq 0) 'nvidia csv: short lines must be skipped'
+
+$engSamples = @{
+    'pid_100_luid_0x00000000_0x00010E34_phys_0_eng_0_engtype_3D'   = 40
+    'pid_200_luid_0x00000000_0x00010E34_phys_0_eng_0_engtype_3D'   = 20
+    'pid_100_luid_0x00000000_0x00010E34_phys_0_eng_1_engtype_Copy' = 30
+    'pid_300_luid_0x00000000_0x00022222_phys_0_eng_2_engtype_3D'   = 90
+}
+$util = Get-WddmAdapterUtil $engSamples
+Assert-True ([Math]::Abs($util.ByLuid['luid_0x00000000_0x00010e34'] - 60) -lt 0.001) 'wddm util: must sum per engine then take busiest engine'
+Assert-True ([Math]::Abs($util.ByLuid['luid_0x00000000_0x00022222'] - 90) -lt 0.001) 'wddm util: second adapter mismatch'
+Assert-True ($util.Luids.ContainsKey('luid_0x00000000_0x00010e34')) 'wddm util: luid keys missing'
+$memMap = Get-WddmAdapterMemory @{
+    'luid_0x00000000_0x00010E34_phys_0' = 100
+    'luid_0x00000000_0x00010E34_phys_1' = 50
+    'luid_0x00000000_0x00022222_phys_0' = 7
+}
+Assert-True ([Math]::Abs($memMap['luid_0x00000000_0x00010e34'] - 150) -lt 0.001) 'wddm memory: must sum by normalized luid'
+Assert-True ((Get-SummaryRowCount 1) -eq 5 -and (Get-SummaryRowCount 2) -eq 7 -and (Get-SummaryRowCount 3) -eq 9) 'summary row count must grow by two rows per extra GPU'
+$disp = @(Get-DisplayGpus @(
+    (New-GpuRecord -Name 'GPU A' -Kind 'nvidia'),
+    (New-GpuRecord -Kind 'nvidia'),
+    (New-GpuRecord -Name 'GPU B' -Kind 'wddm')
+))
+Assert-True ($disp.Count -eq 2) 'display gpus: inactive unnamed placeholder must be filtered'
+Assert-True ((Get-GpuShortName 'NVIDIA GeForce RTX 4070') -eq 'RTX 4070') 'gpu short name mismatch'
+
 $pmon = ConvertFrom-NvSmiPmon @(
     '# gpu pid type sm mem',
     '    0  1234  C  94  64  -  -  -  -  llama-server.exe',
@@ -156,12 +193,21 @@ exit /b 0' | Set-Content (Join-Path $fake 'nvidia-smi.cmd') -Encoding ASCII
     }
     $oldPath = $env:PATH
     $env:PATH = "$fake$([IO.Path]::PathSeparator)$oldPath"
-    $noGpu = @(& $script -Once -Cols 100 -Rows 20)
-    $gpuLine = $noGpu | Where-Object { $_ -match '^ GPU' } | Select-Object -First 1
-    Assert-True ($gpuLine -match 'NO (NVIDIA|GPU) SENSOR') 'no sensor: sensor marker missing'
-    Assert-True ($gpuLine -notmatch ' 0%') 'no sensor: GPU must not show a false 0%'
+    try {
+        $noGpu = @(& $script -Once -Cols 100 -Rows 20 -NoGpu)
+        $gpuLines = @($noGpu | Where-Object { $_ -match '^ GPU' })
+        Assert-True ($gpuLines.Count -eq 1 -and $gpuLines[0] -match 'NO (NVIDIA|GPU) SENSOR') 'no sensor: sensor marker missing'
+        Assert-True ($gpuLines[0] -notmatch ' 0%') 'no sensor: GPU must not show a false 0%'
+        $emptyJson = (& $script -Json) -join "`n" | ConvertFrom-Json
+        $activeNv = @($emptyJson.gpus | Where-Object { $_.name -match 'NVIDIA' -and $_.active })
+        Assert-True ($activeNv.Count -eq 0) 'empty nvidia-smi: NVIDIA must not be marked active'
+        Assert-True ($emptyJson.gpu.name -notmatch 'NVIDIA' -or -not $emptyJson.gpu.active) 'empty nvidia-smi: primary GPU must not be an inactive NVIDIA'
+        if ($emptyJson.gpus.Count -eq 0) {
+            $gpuLine = $noGpu | Where-Object { $_ -match '^ GPU' } | Select-Object -First 1
+            Assert-True ($gpuLine -match 'NO (NVIDIA|GPU) SENSOR') 'no sensor frame: marker missing'
+        }
+    } finally { $env:PATH = $oldPath }
 } finally {
-    $env:PATH = $oldPath
     Remove-Item $fake -Recurse -Force
 }
 
@@ -184,15 +230,67 @@ try {
         Assert-True ($fakeJson.gpu.active -eq $true) 'fake data: GPU should be active'
         Assert-True ($fakeJson.gpu.name -eq 'NVIDIA GeForce RTX 4070 Laptop GPU') 'fake data: GPU name mismatch'
         Assert-True ([Math]::Abs([double]$fakeJson.gpu.powerW - 590.01) -le 0.06) "fake data: power must be shown as-is, got $($fakeJson.gpu.powerW)"
+        $fakeListed = @($fakeJson.gpus | Where-Object { $_.name -eq 'NVIDIA GeForce RTX 4070 Laptop GPU' -and $_.active })
+        Assert-True ($fakeListed.Count -eq 1) 'fake data: gpus array must include the active NVIDIA GPU'
         $fakeOnce = @(& $script -Once -Cols 100 -Rows 20)
-        $fakeGpuLine = $fakeOnce | Where-Object { $_ -match '^ GPU' } | Select-Object -First 1
-        Assert-True ($fakeGpuLine -match '590\.0\s*W') "fake data: one-shot frame must show 590.0 W, got: $fakeGpuLine"
-        Assert-True ($fakeGpuLine -notmatch 'NO (NVIDIA|GPU) SENSOR') 'fake data: GPU line unexpectedly marked as no sensor'
+        $fakeGpuLines = @($fakeOnce | Where-Object { $_ -match '^ GPU' })
+        Assert-True ((@($fakeGpuLines | Where-Object { $_ -match '590\.0\s*W' })).Count -ge 1) "fake data: one-shot frame must show 590.0 W, got: $($fakeGpuLines -join ' | ')"
+        Assert-True ((@($fakeGpuLines | Where-Object { $_ -match 'NO (NVIDIA|GPU) SENSOR' })).Count -eq 0) 'fake data: GPU line unexpectedly marked as no sensor'
     } finally {
         $env:PATH = $oldPath2
     }
 } finally {
     Remove-Item $fake2 -Recurse -Force
+}
+
+# 多显卡：假 nvidia-smi 返回两块 GPU，所有显卡都必须各占 GPU/VRAM 行并适配各种宽度。
+$fake3 = Join-Path ([IO.Path]::GetTempPath()) ('isslow-fake-multi-gpu-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $fake3 | Out-Null
+try {
+    $fakeCsvA = 'NVIDIA GeForce RTX 4070, 5, 50, 1500, 8001, 100, 8192, 590.01, 3105, 8001'
+    $fakeCsvB = 'NVIDIA GeForce RTX 4080, 33, 61, 2100, 9001, 2048, 16376, 120.5, 2505, 9001'
+    if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+        "@echo off`r`necho $fakeCsvA`r`necho $fakeCsvB`r`nexit /b 0" | Set-Content (Join-Path $fake3 'nvidia-smi.cmd') -Encoding ASCII
+    } else {
+        $fakeSmi3 = Join-Path $fake3 'nvidia-smi'
+        "#!/bin/sh`necho `"$fakeCsvA`"`necho `"$fakeCsvB`"`nexit 0`n" | Set-Content $fakeSmi3 -Encoding ASCII
+        & chmod +x $fakeSmi3
+    }
+    $oldPath3 = $env:PATH
+    $env:PATH = "$fake3$([IO.Path]::PathSeparator)$oldPath3"
+    try {
+        $multiJson = (& $script -Json) -join "`n" | ConvertFrom-Json
+        $multiNv = @($multiJson.gpus | Where-Object { $_.name -match 'RTX 40(70|80)' -and $_.active })
+        Assert-True ($multiNv.Count -eq 2) "multi gpu JSON: expected 2 active NVIDIA GPUs, got $($multiNv.Count)"
+        $rtx4080 = @($multiNv | Where-Object { $_.name -eq 'NVIDIA GeForce RTX 4080' })[0]
+        Assert-True ($rtx4080.usagePercent -eq 33 -and $rtx4080.clockMhz -eq 2100 -and $rtx4080.memoryUsedMB -eq 2048) 'multi gpu JSON: second GPU values mismatch'
+        Assert-True ($multiJson.gpu.name -eq 'NVIDIA GeForce RTX 4070') 'multi gpu JSON: primary GPU should be the first active NVIDIA'
+        $frameMulti100 = @(& $script -Once -Cols 100 -Rows 30)
+        $joinedMulti = $frameMulti100 -join "`n"
+        Assert-True ($joinedMulti -match 'RTX 4070') 'multi gpu frame: first GPU name missing'
+        Assert-True ($joinedMulti -match 'RTX 4080') 'multi gpu frame: second GPU name missing'
+        $gpuLabels = @($frameMulti100 | Where-Object { $_ -match '^ GPU[0-9]+' })
+        $vramLabels = @($frameMulti100 | Where-Object { $_ -match '^ VRAM[0-9]+' })
+        Assert-True ($gpuLabels.Count -ge 2 -and $gpuLabels.Count -eq $vramLabels.Count) "multi gpu frame: expected paired GPU/VRAM rows for every GPU, got $($gpuLabels.Count) GPU / $($vramLabels.Count) VRAM"
+        foreach ($w in 20, 30, 40, 52, 53, 60, 70, 100, 140) {
+            $mframe = @(& $script -Once -Cols $w -Rows 30)
+            Assert-True ($mframe.Count -eq 30) "multi gpu width ${w}: expected 30 lines, got $($mframe.Count)"
+            $mmax = ($mframe | ForEach-Object { $_.Length } | Measure-Object -Maximum).Maximum
+            Assert-True ($mmax -le $w) "multi gpu width ${w}: line overflow $mmax"
+            $mgpu = @($mframe | Where-Object { $_ -match '^ GPU[0-9]+' })
+            $mvram = @($mframe | Where-Object { $_ -match '^ VRAM[0-9]+' })
+            Assert-True ($mgpu.Count -ge 2 -and $mgpu.Count -eq $mvram.Count) "multi gpu width ${w}: GPU/VRAM rows missing"
+            Assert-True (($mframe -join "`n") -match 'SORT\[') "multi gpu width ${w}: footer missing"
+            if ($w -ge 100) {
+                $mj = $mframe -join "`n"
+                Assert-True ($mj -match 'RTX 4070' -and $mj -match 'RTX 4080') "multi gpu width ${w}: GPU names not both shown"
+            }
+        }
+    } finally {
+        $env:PATH = $oldPath3
+    }
+} finally {
+    Remove-Item $fake3 -Recurse -Force
 }
 
 # 异步采集：启动慢进程不能阻塞调用方，完成后再取结果（仅在 Linux 上测 shell 脚本）。

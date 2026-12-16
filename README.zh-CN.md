@@ -169,7 +169,7 @@ isslow -Version           # 输出版本
 | 内存与提交量 | Windows 内存和页面文件计数器 | `/proc/meminfo`，含 `Committed_AS` 和 `CommitLimit` |
 | 终端渲染 | Win32 控制台 | ANSI 终端 |
 
-不可用的传感器会显示为不可用，JSON 在适当字段返回 `null`。Windows 上 NVIDIA 的汇总值（使用率、时钟、温度、功耗、显存）只从 `nvidia-smi` 读取；进程 `GPU%` 取 WDDM 引擎利用率与 `nvidia-smi pmon` SM 利用率中的较大值；进程显存来自 WDDM，因为 `nvidia-smi` 在 Windows 不提供该值。WSL、虚拟机和容器可能无法暴露物理主机的完整数据。
+不可用的传感器会显示为不可用，JSON 在适当字段返回 `null`。Windows 上 NVIDIA 的汇总值（使用率、时钟、温度、功耗、显存）只从 `nvidia-smi` 读取；AMD、Intel 及其他 WDDM 适配器的汇总使用率取 WDDM 最忙引擎（同一引擎先汇总各进程），显存来自 WDDM 适配器计数器；专用显存池很小的核显显示共享 GPU 显存。进程 `GPU%` 取 WDDM 引擎利用率与 `nvidia-smi pmon` SM 利用率中的较大值；进程显存来自 WDDM，因为 `nvidia-smi` 在 Windows 不提供该值。检测到的每一块显卡都会单独列出：多显卡时各占 `GPU1`/`VRAM1`、`GPU2`/`VRAM2` 等行，JSON 同时提供主 `gpu` 对象和 `gpus` 数组。WSL、虚拟机和容器可能无法暴露物理主机的完整数据。
 
 </details>
 

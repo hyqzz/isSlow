@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Windows GPU summaries now cover every detected GPU: NVIDIA GPUs come from
+  one `nvidia-smi` query per frame (all lines, not only the first), and
+  AMD/Intel/other WDDM adapters read utilization from the busiest WDDM engine
+  and memory from WDDM adapter counters (integrated GPUs with a small
+  dedicated pool show WDDM shared GPU memory).
+- Multi-GPU layouts show paired `GPU1`/`VRAM1`, `GPU2`/`VRAM2`, ... rows with
+  the model name and adapt row/column widths to all terminal sizes; JSON adds
+  a `gpus` array while keeping the primary `gpu` object. Linux also lists
+  multiple NVIDIA and AMD/Intel GPUs.
+- Windows machines without an active NVIDIA GPU no longer show
+  `NO NVIDIA SENSOR` when a WDDM GPU is present.
+
 ## v3.3.2 - 2026-12-04
 
 - Windows NVIDIA GPU summary values (utilization, clocks, temperature, power

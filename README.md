@@ -169,7 +169,7 @@ Full help: `isslow -Help`.
 | Memory and commit | Windows memory and page-file counters | `/proc/meminfo`, including `Committed_AS` and `CommitLimit` |
 | Terminal rendering | Win32 console | ANSI terminal |
 
-Unavailable sensors are shown as unavailable; JSON uses `null` where appropriate. On Windows, NVIDIA summary values (utilization, clocks, temperature, power, VRAM) come only from `nvidia-smi`. Per-process `GPU%` is the larger of WDDM engine utilization and `nvidia-smi pmon` SM utilization; per-process VRAM comes from WDDM because `nvidia-smi` does not expose it on Windows. WSL, virtual machines and containers may expose less than the physical host.
+Unavailable sensors are shown as unavailable; JSON uses `null` where appropriate. On Windows, NVIDIA summary values (utilization, clocks, temperature, power, VRAM) come only from `nvidia-smi`. AMD, Intel and other WDDM adapters get summary utilization from the busiest WDDM engine (summed per engine across processes) and memory from WDDM adapter counters; integrated GPUs with a small dedicated pool show shared GPU memory. Per-process `GPU%` is the larger of WDDM engine utilization and `nvidia-smi pmon` SM utilization; per-process VRAM comes from WDDM because `nvidia-smi` does not expose it on Windows. Every detected GPU is listed separately: with multiple GPUs each gets its own `GPU1`/`VRAM1`, `GPU2`/`VRAM2`, ... rows, and JSON provides both the primary `gpu` object and a `gpus` array. WSL, virtual machines and containers may expose less than the physical host.
 
 </details>
 

@@ -213,8 +213,9 @@ Notes:
   * Process MEM is the working set / resident set (private + shared), not
     Task Manager's default private working set; process GPU% is the busiest
     engine.
-  * GPU utilization/VRAM use WDDM on Windows and DRM/nvidia-smi on Linux;
-    clocks/temps/power use nvidia-smi or the driver hwmon/sysfs files.
+  * GPU summary: NVIDIA GPUs read nvidia-smi; AMD/Intel and other WDDM
+    adapters read WDDM utilization/VRAM. Every detected GPU is listed; with
+    multiple GPUs each gets its own GPU1/VRAM1, GPU2/VRAM2, ... rows.
   * Narrow terminals drop MEM/PRIO/GPU/VRAM table columns; NAME/PID/CPU% stay.
 
 "@)
@@ -369,6 +370,118 @@ public static class SysMonTopo
         }
         finally { Marshal.FreeHGlobal(buf); }
         return d;
+    }
+}
+
+public class GpuAdapterInfo
+{
+    public string Description;
+    public string LuidKey;
+    public string VendorHex;
+    public string DeviceHex;
+    public uint VendorId;
+    public uint DeviceId;
+    public uint Flags;
+    public ulong DedicatedVideoMemory;
+    public ulong DedicatedSystemMemory;
+    public ulong SharedSystemMemory;
+}
+
+public static class SysMonGpu
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DXGI_ADAPTER_DESC1
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
+        public uint VendorId;
+        public uint DeviceId;
+        public uint SubSysId;
+        public uint Revision;
+        public UIntPtr DedicatedVideoMemory;
+        public UIntPtr DedicatedSystemMemory;
+        public UIntPtr SharedSystemMemory;
+        public long AdapterLuid;
+        public uint Flags;
+    }
+
+    [ComImport, Guid("770aae78-f26f-4dba-a829-253c83d1b387"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDXGIFactory1
+    {
+        int SetPrivateData();
+        int SetPrivateDataInterface();
+        int GetPrivateData();
+        int GetParent();
+        int EnumAdapters(uint index, out IntPtr adapter);
+        int MakeWindowAssociation();
+        int GetWindowAssociation();
+        int CreateSwapChain();
+        int CreateSoftwareAdapter();
+        int EnumAdapters1(uint index, out IntPtr adapter);
+    }
+
+    [ComImport, Guid("29038f61-3839-4626-91fd-086879011a05"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDXGIAdapter1
+    {
+        int SetPrivateData();
+        int SetPrivateDataInterface();
+        int GetPrivateData();
+        int GetParent();
+        int EnumOutputs(uint index, out IntPtr output);
+        int GetDesc();
+        int CheckInterfaceSupport();
+        int GetDesc1(out DXGI_ADAPTER_DESC1 desc);
+    }
+
+    [DllImport("dxgi.dll")]
+    private static extern int CreateDXGIFactory1(ref Guid riid, out IntPtr factory);
+
+    public static GpuAdapterInfo[] ListAdapters()
+    {
+        var list = new List<GpuAdapterInfo>();
+        try
+        {
+            Guid iid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+            IntPtr factoryPtr;
+            if (CreateDXGIFactory1(ref iid, out factoryPtr) != 0 || factoryPtr == IntPtr.Zero) return list.ToArray();
+            try
+            {
+                var factory = (IDXGIFactory1)Marshal.GetObjectForIUnknown(factoryPtr);
+                for (uint i = 0; i < 32; i++)
+                {
+                    IntPtr adapterPtr;
+                    int rc;
+                    try { rc = factory.EnumAdapters1(i, out adapterPtr); }
+                    catch { break; }
+                    if (rc != 0 || adapterPtr == IntPtr.Zero) break;
+                    try
+                    {
+                        var adapter = (IDXGIAdapter1)Marshal.GetObjectForIUnknown(adapterPtr);
+                        DXGI_ADAPTER_DESC1 d;
+                        if (adapter.GetDesc1(out d) == 0)
+                        {
+                            uint low = unchecked((uint)(d.AdapterLuid & 0xffffffffL));
+                            uint high = unchecked((uint)(((ulong)d.AdapterLuid) >> 32));
+                            GpuAdapterInfo info = new GpuAdapterInfo();
+                            info.Description = d.Description ?? "";
+                            info.VendorId = d.VendorId;
+                            info.DeviceId = d.DeviceId;
+                            info.VendorHex = d.VendorId.ToString("x4");
+                            info.DeviceHex = d.DeviceId.ToString("x4");
+                            info.Flags = d.Flags;
+                            info.DedicatedVideoMemory = d.DedicatedVideoMemory.ToUInt64();
+                            info.DedicatedSystemMemory = d.DedicatedSystemMemory.ToUInt64();
+                            info.SharedSystemMemory = d.SharedSystemMemory.ToUInt64();
+                            info.LuidKey = string.Format("luid_0x{0:x8}_0x{1:x8}", high, low);
+                            list.Add(info);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+        catch { }
+        return list.ToArray();
     }
 }
 
@@ -866,9 +979,9 @@ function Update-Temperature {
 }
 
 # ======================================================================
-#  4. GPU（nvidia-smi）
+#  4. GPU（NVIDIA 汇总走 nvidia-smi；AMD/Intel 等 WDDM 适配器走 PDH）
 # ======================================================================
-function Get-NvSmiLine {
+function Get-NvSmiLines {
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $script:NvSmi
@@ -881,15 +994,93 @@ function Get-NvSmiLine {
         if (-not $p.WaitForExit(5000)) {
             try { $p.Kill(); $p.WaitForExit(500) } catch { }
             try { $p.Dispose() } catch { }
-            return $null
+            return @()
         }
         $out = $p.StandardOutput.ReadToEnd()
         try { [void]$p.StandardError.ReadToEnd() } catch { }
         $p.Dispose()
-        return @($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+        return @($out -split "`r?`n" | Where-Object { $_.Trim() })
     } catch {
-        return $null
+        return @()
     }
+}
+
+function Get-NvSmiLine {
+    $lines = @(Get-NvSmiLines)
+    if ($lines.Count -gt 0) { return [string]$lines[0] }
+    return $null
+}
+
+# 解析 nvidia-smi 的 CSV 行（每块 NVIDIA GPU 一行）。字段不足 10 的行跳过。
+function ConvertFrom-NvSmiLines {
+    param([string[]]$Lines)
+    $list = New-Object System.Collections.ArrayList
+    if (-not $Lines) { return @() }
+    foreach ($line in $Lines) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $f = $line -split ','
+        if ($f.Count -lt 10) { continue }
+        [void]$list.Add([pscustomobject]@{
+            Name     = $f[0].Trim()
+            Util     = ConvertTo-Num $f[1]
+            Temp     = ConvertTo-Num $f[2]
+            Clk      = ConvertTo-Num $f[3]
+            MemClk   = ConvertTo-Num $f[4]
+            MemUsed  = ConvertTo-Num $f[5]
+            MemTotal = ConvertTo-Num $f[6]
+            Power    = ConvertTo-Num $f[7]
+            MaxClk   = ConvertTo-Num $f[8]
+            MaxMemClk = ConvertTo-Num $f[9]
+        })
+    }
+    return @($list)
+}
+
+# WDDM GPU Engine 计数器：同一 LUID 下按引擎汇总各进程利用率，再取最忙引擎作为适配器使用率。
+function Get-WddmAdapterUtil {
+    param($EngineSamples)
+    $eng = @{}
+    $luids = @{}
+    if ($EngineSamples) {
+        foreach ($k in $EngineSamples.Keys) {
+            if ([string]$k -match '(?i)^pid_([0-9]+)_luid_(0x[0-9a-f]+_0x[0-9a-f]+)_phys_([0-9]+)_eng_([0-9]+)_engtype_') {
+                $luid = 'luid_' + $matches[2].ToLowerInvariant()
+                $engKey = $matches[3] + '_' + $matches[4]
+                $v = [double]$EngineSamples[$k]
+                if ($v -lt 0) { $v = 0.0 }
+                $key = "$luid|$engKey"
+                if (-not $eng.ContainsKey($key)) { $eng[$key] = 0.0 }
+                $eng[$key] += $v
+                $luids[$luid] = $true
+            }
+        }
+    }
+    $by = @{}
+    foreach ($key in $eng.Keys) {
+        $luid = $key.Substring(0, $key.IndexOf('|'))
+        $v = [double]$eng[$key]
+        if ($v -gt 100.0) { $v = 100.0 }
+        if (-not $by.ContainsKey($luid) -or $v -gt $by[$luid]) { $by[$luid] = $v }
+    }
+    return @{ ByLuid = $by; Luids = $luids }
+}
+
+# WDDM GPU Adapter Memory 计数器：按 LUID 汇总字节数（Dedicated 或 Shared）。
+function Get-WddmAdapterMemory {
+    param($Samples)
+    $by = @{}
+    if ($Samples) {
+        foreach ($k in $Samples.Keys) {
+            if ([string]$k -match '(?i)^luid_(0x[0-9a-f]+_0x[0-9a-f]+)_phys_') {
+                $luid = 'luid_' + $matches[1].ToLowerInvariant()
+                $v = [double]$Samples[$k]
+                if ($v -lt 0) { $v = 0.0 }
+                if (-not $by.ContainsKey($luid)) { $by[$luid] = 0.0 }
+                $by[$luid] += $v
+            }
+        }
+    }
+    return $by
 }
 
 # 解析 nvidia-smi pmon 输出：pid -> SM 利用率（%）。'-' 表示该采样无活动。
@@ -930,11 +1121,297 @@ function Get-NvSmiPmon {
     return ConvertFrom-NvSmiPmon ($out -split "`r?`n")
 }
 
-function Reset-Gpu {
-    $script:Gpu.Active = $false
-    $script:Gpu.Name = ''
+function New-GpuRecord {
+    param(
+        [string]$Name = '',
+        [string]$Kind = '',
+        [string]$Vendor = '',
+        [string]$Source = 'none',
+        [string[]]$Luids = @(),
+        [double]$DedicatedBytes = 0,
+        [double]$SharedBytes = 0,
+        [string]$Dev = '',
+        [string]$Card = ''
+    )
+    return [pscustomobject]@{
+        Name           = $Name
+        Kind           = $Kind
+        Vendor         = $Vendor
+        Source         = $Source
+        Luids          = @($Luids)
+        Luid           = ''
+        DedicatedBytes = $DedicatedBytes
+        SharedBytes    = $SharedBytes
+        Dev            = $Dev
+        Card           = $Card
+        Active         = $false
+        Util           = $null
+        Temp           = $null
+        Clk            = $null
+        MemClk         = $null
+        MemUsed        = $null
+        MemTotal       = $null
+        Power          = $null
+        MaxClk         = $null
+        MaxMemClk      = $null
+    }
+}
+
+function Reset-GpuRecord {
+    param($Gpu)
+    if (-not $Gpu) { return }
+    $Gpu.Active = $false
+    $Gpu.Luid = ''
     foreach ($k in 'Util', 'Temp', 'Clk', 'MemClk', 'MemUsed', 'MemTotal', 'Power', 'MaxClk', 'MaxMemClk') {
-        $script:Gpu[$k] = $null
+        $Gpu.$k = $null
+    }
+}
+
+function Reset-Gpu {
+    foreach ($g in @($script:Gpus)) { Reset-GpuRecord $g }
+}
+
+function Reset-NvidiaGpus {
+    foreach ($g in @($script:Gpus)) {
+        if ($g.Kind -eq 'nvidia') { Reset-GpuRecord $g }
+    }
+}
+
+# 用 nvidia-smi 解析结果更新所有 NVIDIA 条目；多卡时每行对应一块 GPU。
+function Apply-NvSmiGpus {
+    param($Parsed)
+    $parsedList = @($Parsed)
+    if ($parsedList.Count -gt 0 -and $parsedList[0] -eq $null) { $parsedList = @() }
+    $nv = @($script:Gpus | Where-Object { $_.Kind -eq 'nvidia' })
+    while ($nv.Count -lt $parsedList.Count) {
+        $ng = New-GpuRecord -Kind 'nvidia' -Vendor 'nvidia' -Source 'nvidia-smi'
+        [void]$script:Gpus.Add($ng)
+        $nv += $ng
+    }
+    for ($i = 0; $i -lt $nv.Count; $i++) {
+        $g = $nv[$i]
+        if ($i -lt $parsedList.Count) {
+            $p = $parsedList[$i]
+            if ($p.Name) { $g.Name = $p.Name }
+            $g.Util = $p.Util
+            $g.Temp = $p.Temp
+            $g.Clk = $p.Clk
+            $g.MemClk = $p.MemClk
+            $g.MemUsed = $p.MemUsed
+            $g.MemTotal = $p.MemTotal
+            $g.Power = $p.Power
+            $g.MaxClk = $p.MaxClk
+            $g.MaxMemClk = $p.MaxMemClk
+            $g.Active = $true
+            $g.Source = 'nvidia-smi'
+        } else {
+            Reset-GpuRecord $g
+        }
+    }
+}
+
+function Get-GpuPrimary {
+    $list = @($script:Gpus | Where-Object { $_.Active -or -not [string]::IsNullOrWhiteSpace([string]$_.Name) })
+    foreach ($g in $list) { if ($g.Kind -eq 'nvidia' -and $g.Active) { return $g } }
+    foreach ($g in $list) { if ($g.Active) { return $g } }
+    if ($list.Count -gt 0) { return $list[0] }
+    return New-GpuRecord
+}
+
+function Get-GpuShortName([string]$Name) {
+    if (-not $Name) { return '' }
+    return ([string]$Name -replace '^NVIDIA\s+', '' -replace '^GeForce\s+', '').Trim()
+}
+
+function ConvertTo-GpuNameKey([string]$Name) {
+    if (-not $Name) { return '' }
+    return ([string]$Name -replace '(?i)\(R\)|\(TM\)', '' -replace '[^A-Za-z0-9]', '').ToLowerInvariant()
+}
+
+function Get-GpuVendorId([string]$Pnp, [string]$Compat, [string]$Name) {
+    if ($Pnp -match '(?i)VEN_([0-9a-f]{4})') { return $matches[1].ToLowerInvariant() }
+    $t = [string]$Compat + ' ' + [string]$Name
+    if ($t -match '(?i)NVIDIA|GeForce|Quadro|Tesla|\bRTX\b|\bGTX\b') { return '10de' }
+    if ($t -match '(?i)\bAMD\b|ATI|Radeon') { return '1002' }
+    if ($t -match '(?i)Intel') { return '8086' }
+    return ''
+}
+
+function Get-WmiGpuAdapters {
+    $out = New-Object System.Collections.ArrayList
+    try {
+        foreach ($vc in @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop)) {
+            $nm = [string]$vc.Name
+            if (-not $nm) { $nm = [string]$vc.Description }
+            $pnp = [string]$vc.PNPDeviceID
+            $compat = [string]$vc.AdapterCompatibility
+            $dev = ''
+            if ($pnp -match '(?i)DEV_([0-9a-f]{4})') { $dev = $matches[1].ToLowerInvariant() }
+            [void]$out.Add([pscustomobject]@{
+                Name   = $nm.Trim()
+                Pnp    = $pnp
+                Vendor = (Get-GpuVendorId $pnp $compat $nm)
+                Device = $dev
+                IsPci  = ($pnp -match '^PCI\\')
+            })
+        }
+    } catch { }
+    return @($out)
+}
+
+function Initialize-WindowsGpus {
+    if ($NoGpu) { return }
+    $dx = @()
+    try {
+        if ('SysMonGpu' -as [type]) { $dx = @([SysMonGpu]::ListAdapters()) }
+    } catch { $dx = @() }
+
+    # 初始化时 PDH 已至少采样一轮：用适配器计数找出真正在 WDDM 中活动的 LUID，
+    # 避免 DXGI 偶发的同型号重复 LUID 被当成第二块显卡。
+    $activeLuids = @{}
+    if ($script:CtrGpuAdapterDed) {
+        try {
+            $m = [SysMonPdh]::Read($script:CtrGpuAdapterDed)
+            foreach ($k in $m.Keys) {
+                if ([string]$k -match '(?i)^luid_(0x[0-9a-f]+_0x[0-9a-f]+)_phys_') {
+                    $activeLuids['luid_' + $matches[1].ToLowerInvariant()] = $true
+                }
+            }
+        } catch { }
+    }
+    if ($script:CtrGpuEng) {
+        try {
+            $m = [SysMonPdh]::Read($script:CtrGpuEng)
+            foreach ($k in $m.Keys) {
+                if ([string]$k -match '(?i)^pid_[0-9]+_(luid_0x[0-9a-f]+_0x[0-9a-f]+)_phys_') {
+                    $activeLuids[$matches[1].ToLowerInvariant()] = $true
+                }
+            }
+        } catch { }
+    }
+
+    $dxItems = New-Object System.Collections.ArrayList
+    foreach ($a in $dx) {
+        $flags = [uint32]$a.Flags
+        if (($flags -band 2) -ne 0) { continue }          # DXGI_ADAPTER_FLAG_SOFTWARE
+        $vh = [string]$a.VendorHex
+        if ($vh -eq '1414') { continue }                  # Microsoft Basic Render Driver
+        [void]$dxItems.Add([pscustomobject]@{
+            Name      = [string]$a.Description
+            Vendor    = $vh.ToLowerInvariant()
+            Device    = ([string]$a.DeviceHex).ToLowerInvariant()
+            Luid      = ([string]$a.LuidKey).ToLowerInvariant()
+            Dedicated = [double]$a.DedicatedVideoMemory
+            Shared    = [double]$a.SharedSystemMemory
+            Used      = $false
+        })
+    }
+
+    $wmi = @(Get-WmiGpuAdapters)
+    foreach ($vc in $wmi) {
+        if (-not $vc.Name) { continue }
+        if ($vc.Vendor -eq '1414') { continue }
+        if ($vc.Vendor -eq '10de') {
+            [void]$script:Gpus.Add((New-GpuRecord -Name $vc.Name -Kind 'nvidia' -Vendor 'nvidia' -Source 'nvidia-smi'))
+            continue
+        }
+        $nameKey = ConvertTo-GpuNameKey $vc.Name
+        $cand = @($dxItems | Where-Object {
+            if ($_.Used) { return $false }
+            if ($vc.Vendor -and ($_.Vendor -ne $vc.Vendor)) { return $false }
+            if ($vc.Device) {
+                if ($_.Device -eq $vc.Device) { return $true }
+                if ($vc.Vendor) { return $false }
+            }
+            return ((ConvertTo-GpuNameKey $_.Name) -eq $nameKey)
+        })
+        $activeCand = @($cand | Where-Object { $activeLuids.ContainsKey($_.Luid) })
+        $chosen = $null
+        $luids = @()
+        if ($activeCand.Count -gt 0) {
+            $chosen = $activeCand[0]
+            $luids = @($chosen.Luid)
+        } elseif ($cand.Count -gt 0 -and $vc.IsPci) {
+            $chosen = $cand[0]
+            $luids = @($cand | ForEach-Object { $_.Luid } | Select-Object -Unique)
+        }
+        if ($chosen) {
+            $chosen.Used = $true
+            $kind = switch ($vc.Vendor) {
+                '8086' { 'intel' }
+                '1002' { 'amd' }
+                default { 'wddm' }
+            }
+            [void]$script:Gpus.Add((New-GpuRecord -Name $vc.Name -Kind $kind -Vendor $vc.Vendor -Source 'wddm' `
+                -Luids $luids -DedicatedBytes ([double]$chosen.Dedicated) -SharedBytes ([double]$chosen.Shared)))
+        } elseif ($vc.IsPci) {
+            # 物理显卡但当前没有 DXGI 信息（驱动异常等）：仍列出名称，数据不可用。
+            [void]$script:Gpus.Add((New-GpuRecord -Name $vc.Name -Kind 'wddm' -Vendor $vc.Vendor -Source 'wddm'))
+        }
+        # 非 PCI 且无 DXGI/WDDM 的虚拟显示适配器（如远程虚拟显示器）不是 GPU，跳过。
+    }
+
+    # WMI 没有列出、但在 WDDM 中活动的非软件适配器（兜底）。
+    foreach ($a in $dxItems) {
+        if ($a.Used) { continue }
+        if (-not $activeLuids.ContainsKey($a.Luid)) { continue }
+        if ($a.Vendor -eq '10de') {
+            if (-not @($script:Gpus | Where-Object { $_.Kind -eq 'nvidia' }).Count) {
+                [void]$script:Gpus.Add((New-GpuRecord -Name $a.Name -Kind 'nvidia' -Vendor 'nvidia' -Source 'nvidia-smi'))
+            }
+            continue
+        }
+        $kind = switch ($a.Vendor) {
+            '8086' { 'intel' }
+            '1002' { 'amd' }
+            default { 'wddm' }
+        }
+        [void]$script:Gpus.Add((New-GpuRecord -Name $a.Name -Kind $kind -Vendor $a.Vendor -Source 'wddm' `
+            -Luids @($a.Luid) -DedicatedBytes ([double]$a.Dedicated) -SharedBytes ([double]$a.Shared)))
+        $a.Used = $true
+    }
+}
+
+function Update-WindowsWddmGpus {
+    $engSamples = @{}
+    $dedSamples = @{}
+    $shSamples = @{}
+    if ($script:CtrGpuEng) { try { $engSamples = [SysMonPdh]::Read($script:CtrGpuEng) } catch { } }
+    if ($script:CtrGpuAdapterDed) { try { $dedSamples = [SysMonPdh]::Read($script:CtrGpuAdapterDed) } catch { } }
+    if ($script:CtrGpuAdapterShared) { try { $shSamples = [SysMonPdh]::Read($script:CtrGpuAdapterShared) } catch { } }
+    $engUtil = Get-WddmAdapterUtil $engSamples
+    $dedBy = Get-WddmAdapterMemory $dedSamples
+    $shBy = Get-WddmAdapterMemory $shSamples
+
+    foreach ($g in @($script:Gpus)) {
+        if ($g.Kind -eq 'nvidia') { continue }
+        $pick = ''
+        foreach ($l in @($g.Luids)) {
+            if ($dedBy.ContainsKey($l) -or $shBy.ContainsKey($l)) { $pick = $l; break }
+        }
+        if (-not $pick) {
+            foreach ($l in @($g.Luids)) {
+                if ($engUtil.Luids.ContainsKey($l)) { $pick = $l; break }
+            }
+        }
+        if (-not $pick) { Reset-GpuRecord $g; continue }
+        $g.Active = $true
+        $g.Luid = $pick
+        $g.Util = if ($engUtil.ByLuid.ContainsKey($pick)) { [double]$engUtil.ByLuid[$pick] } else { 0.0 }
+        $g.Temp = $null; $g.Clk = $null; $g.MemClk = $null; $g.Power = $null
+        $g.MaxClk = $null; $g.MaxMemClk = $null
+        # 独立显卡（专用显存 >= 256 MB）显示专用显存；核显/小共享池显示 WDDM 共享显存。
+        $useDedicated = ($g.DedicatedBytes -ge 268435456.0) -or ($g.SharedBytes -le 0 -and $g.DedicatedBytes -gt 0)
+        if ($useDedicated) {
+            $g.MemTotal = $g.DedicatedBytes / 1MB
+            $g.MemUsed = if ($dedBy.ContainsKey($pick)) { $dedBy[$pick] / 1MB } else { 0.0 }
+        } elseif ($g.SharedBytes -gt 0) {
+            $g.MemTotal = $g.SharedBytes / 1MB
+            $g.MemUsed = if ($shBy.ContainsKey($pick)) { $shBy[$pick] / 1MB } else { 0.0 }
+        } else {
+            $g.MemTotal = $null
+            $g.MemUsed = $null
+        }
     }
 }
 
@@ -1032,11 +1509,14 @@ function Stop-GpuCapture {
     }
 }
 
-function Get-LinuxGpuCard {
-    $best = $null
-    $bestVram = -1L
+function Get-LinuxGpuCards {
+    $list = New-Object System.Collections.ArrayList
     try {
-        foreach ($c in [IO.Directory]::GetDirectories($script:DrmRoot, 'card*')) {
+        $dirs = @([IO.Directory]::GetDirectories($script:DrmRoot, 'card*') | Sort-Object {
+            $nm = [IO.Path]::GetFileName($_)
+            if ($nm -match 'card([0-9]+)$') { [int]$matches[1] } else { 999999 }
+        })
+        foreach ($c in $dirs) {
             if ([IO.Path]::GetFileName($c) -notmatch '^card[0-9]+$') { continue }
             $dev = Join-Path $c 'device'
             if (-not (Test-Path (Join-Path $dev 'vendor'))) { continue }
@@ -1046,13 +1526,10 @@ function Get-LinuxGpuCard {
             $vram = 0L
             try { $vram = [long]([IO.File]::ReadAllText((Join-Path $dev 'mem_info_vram_total')).Trim()) } catch { }
             $kind = if ($vendor -eq '0x1002') { 'amd' } else { 'intel' }
-            if ($vram -gt $bestVram) {
-                $bestVram = $vram
-                $best = @{ Kind = $kind; Dev = (Resolve-Path $dev).Path; Card = (Resolve-Path $c).Path }
-            }
+            [void]$list.Add(@{ Kind = $kind; Dev = (Resolve-Path $dev).Path; Card = (Resolve-Path $c).Path; Vram = $vram })
         }
     } catch { }
-    return $best
+    return @($list)
 }
 
 function Get-LinuxGpuName([string]$Dev) {
@@ -1188,38 +1665,34 @@ function Read-LinuxDrmUsage {
         }
     }
     $aggPct = $null
+    $byDev = @{}
     if ($elapsed -gt 0) {
         foreach ($k in $agg.Keys) {
+            $pdev = $k.Substring(0, $k.IndexOf('|'))
             $v = [double]$agg[$k] / ($elapsed * 1000000000.0) * 100.0
             if ($v -gt 100) { $v = 100 }
             if ($aggPct -eq $null -or $v -gt $aggPct) { $aggPct = $v }
+            if (-not $byDev.ContainsKey($pdev) -or $v -gt $byDev[$pdev]) { $byDev[$pdev] = $v }
         }
     }
     $script:DrmPrev = $cur
     $script:DrmAt = $now
     $script:GpuProc = $gpuPct
     $script:VramProc = $vram
-    return $aggPct
+    return @{ Pct = $aggPct; ByDev = $byDev }
+}
+
+function Set-GpuFromNvSmiLines {
+    param([string[]]$Lines)
+    $parsed = @(ConvertFrom-NvSmiLines $Lines)
+    Apply-NvSmiGpus $parsed
+    return ($parsed.Count -gt 0)
 }
 
 function Set-GpuFromNvSmiLine {
     param([string]$Line)
-    if (-not $Line) { Reset-Gpu; return $false }
-    $f = $Line -split ','
-    if ($f.Count -lt 10) { Reset-Gpu; return $false }
-    $g = $script:Gpu
-    $g.Name = $f[0].Trim()
-    $g.Util = ConvertTo-Num $f[1]
-    $g.Temp = ConvertTo-Num $f[2]
-    $g.Clk = ConvertTo-Num $f[3]
-    $g.MemClk = ConvertTo-Num $f[4]
-    $g.MemUsed = ConvertTo-Num $f[5]
-    $g.MemTotal = ConvertTo-Num $f[6]
-    $g.Power = ConvertTo-Num $f[7]
-    $g.MaxClk = ConvertTo-Num $f[8]
-    $g.MaxMemClk = ConvertTo-Num $f[9]
-    $g.Active = $true
-    return $true
+    if (-not $Line) { Apply-NvSmiGpus @(); return $false }
+    return (Set-GpuFromNvSmiLines @($Line))
 }
 
 function ConvertFrom-LinuxNvidiaPmon([string]$Out) {
@@ -1239,7 +1712,7 @@ function ConvertFrom-LinuxNvidiaPmon([string]$Out) {
                 if ($v -ne $null -and $v -gt $best) { $best = [double]$v }
             }
         }
-        $gpu[$procPid] = [Math]::Min(100.0, $best)
+        $gpu[$procPid] = if ($gpu.ContainsKey($procPid)) { [Math]::Max([double]$gpu[$procPid], [Math]::Min(100.0, $best)) } else { [Math]::Min(100.0, $best) }
     }
     return $gpu
 }
@@ -1253,7 +1726,11 @@ function ConvertFrom-NvidiaComputeApps([string]$Out) {
         $procPid = 0
         if ([int]::TryParse($cols[0], [ref]$procPid) -and $procPid -gt 0) {
             $mb = ConvertTo-Num $cols[1]
-            if ($mb -ne $null) { $vram[$procPid] = [double]$mb * 1MB }
+            if ($mb -ne $null) {
+                $bytes = [double]$mb * 1MB
+                if ($vram.ContainsKey($procPid)) { $vram[$procPid] = [double]$vram[$procPid] + $bytes }
+                else { $vram[$procPid] = $bytes }
+            }
         }
     }
     return $vram
@@ -1261,8 +1738,8 @@ function ConvertFrom-NvidiaComputeApps([string]$Out) {
 
 # 单帧模式（-Once / -Json / 重定向）：同步取一次完整 GPU 数据。
 function Update-LinuxNvidiaGpu {
-    $line = Get-NvSmiLine
-    if (-not (Set-GpuFromNvSmiLine $line)) { return }
+    $lines = @(Get-NvSmiLines)
+    if (-not (Set-GpuFromNvSmiLines $lines)) { return }
     $now = Get-Date
     if (($now - $script:GpuProcAt).TotalSeconds -lt 2) { return }
     $script:GpuProcAt = $now
@@ -1281,17 +1758,17 @@ function Update-LinuxNvidiaGpuAsync {
         $r = Get-GpuCaptureResult $script:GpuQueryJob
         if ($r.State -eq 'done') {
             $script:GpuQueryJob = $null
-            $line = @($r.Output -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)[0]
-            [void](Set-GpuFromNvSmiLine $line)
+            $lines = @($r.Output -split "`r?`n" | Where-Object { $_.Trim() })
+            [void](Set-GpuFromNvSmiLines $lines)
         } elseif ($r.State -eq 'timeout' -or $r.State -eq 'failed') {
             $script:GpuQueryJob = $null
-            Reset-Gpu
+            Reset-NvidiaGpus
         }
     }
     if (-not $script:GpuQueryJob -and $script:NvSmi -and (($now - $script:GpuAt).TotalMilliseconds -ge $GpuInterval)) {
         $script:GpuAt = $now
         $script:GpuQueryJob = Start-GpuCapture $script:NvSmi '--query-gpu=name,utilization.gpu,temperature.gpu,clocks.current.graphics,clocks.current.memory,memory.used,memory.total,power.draw,clocks.max.graphics,clocks.max.memory --format=csv,noheader,nounits' 5000
-        if (-not $script:GpuQueryJob) { Reset-Gpu }
+        if (-not $script:GpuQueryJob) { Reset-NvidiaGpus }
     }
 
     if ($script:GpuPmonJob) {
@@ -1321,12 +1798,15 @@ function Update-LinuxNvidiaGpuAsync {
 }
 
 function Update-LinuxSysfsGpu {
-    $dev = $script:GpuSysfs
-    if (-not $dev -or -not (Test-Path $dev)) { Reset-Gpu; return }
-    $card = $script:GpuCard
-    $g = $script:Gpu
-    $g.Name = Get-LinuxGpuName $dev
-    if (-not $g.Name) { $g.Name = if ($script:GpuKind -eq 'amd') { 'AMD GPU' } else { 'Intel GPU' } }
+    param($Gpu, $Drm = $null)
+    if (-not $Gpu) { return }
+    $dev = $Gpu.Dev
+    $card = $Gpu.Card
+    if (-not $dev -or -not (Test-Path $dev)) { Reset-GpuRecord $Gpu; return }
+    $g = $Gpu
+    $nm = Get-LinuxGpuName $dev
+    if (-not $nm) { $nm = if ($g.Kind -eq 'amd') { 'AMD GPU' } else { 'Intel GPU' } }
+    $g.Name = $nm
     $vramUsed = $null; $vramTotal = $null
     foreach ($base in @($dev, $card)) {
         if (-not $base) { continue }
@@ -1340,68 +1820,70 @@ function Update-LinuxSysfsGpu {
     $g.Temp = $hw.Temp
     $g.Power = $hw.Power
     $util = $null
-    if ($script:GpuKind -eq 'amd') {
+    if ($Gpu.Kind -eq 'amd') {
         $util = Read-LinuxSysfsNumber (Join-Path $dev 'gpu_busy_percent')
         $sclk = Read-LinuxDpmClock (Join-Path $dev 'pp_dpm_sclk')
         $mclk = Read-LinuxDpmClock (Join-Path $dev 'pp_dpm_mclk')
-        $g.Clk = $sclk.Cur; $g.MaxClk = $sclk.Max
-        $g.MemClk = $mclk.Cur; $g.MaxMemClk = $mclk.Max
+        $Gpu.Clk = $sclk.Cur; $Gpu.MaxClk = $sclk.Max
+        $Gpu.MemClk = $mclk.Cur; $Gpu.MaxMemClk = $mclk.Max
     } else {
+        $util = $null
         foreach ($base in @($dev, $card)) {
             if (-not $base) { continue }
-            if ($g.Clk -eq $null) { $g.Clk = Read-LinuxSysfsNumber (Join-Path $base 'gt_cur_freq_mhz') }
-            if ($g.MaxClk -eq $null) { $g.MaxClk = Read-LinuxSysfsNumber (Join-Path $base 'gt_max_freq_mhz') }
+            if ($Gpu.Clk -eq $null) { $Gpu.Clk = Read-LinuxSysfsNumber (Join-Path $base 'gt_cur_freq_mhz') }
+            if ($Gpu.MaxClk -eq $null) { $Gpu.MaxClk = Read-LinuxSysfsNumber (Join-Path $base 'gt_max_freq_mhz') }
         }
-        if ($g.MaxClk -eq $null) {
+        if ($Gpu.MaxClk -eq $null) {
             foreach ($base in @($dev, $card)) {
                 if (-not $base) { continue }
-                if ($g.MaxClk -eq $null) { $g.MaxClk = Read-LinuxSysfsNumber (Join-Path $base 'gt_boost_freq_mhz') }
+                if ($Gpu.MaxClk -eq $null) { $Gpu.MaxClk = Read-LinuxSysfsNumber (Join-Path $base 'gt_boost_freq_mhz') }
             }
         }
-        $g.MemClk = $null; $g.MaxMemClk = $null
+        $Gpu.MemClk = $null; $Gpu.MaxMemClk = $null
     }
-    $now = Get-Date
-    if (($now - $script:GpuProcAt).TotalSeconds -ge 1) {
-        $script:GpuProcAt = $now
-        $agg = Read-LinuxDrmUsage
-        if ($util -eq $null -and $agg -ne $null) { $util = $agg }
+    if ($Drm -ne $null -and $util -eq $null) {
+        $agg = $null
+        if ($Drm.ByDev) {
+            $pdev = Split-Path -Leaf $dev
+            if ($Drm.ByDev.ContainsKey($pdev)) { $agg = $Drm.ByDev[$pdev] }
+            elseif (@($script:Gpus | Where-Object { $_.Kind -eq 'amd' -or $_.Kind -eq 'intel' }).Count -le 1) { $agg = $Drm.Pct }
+        }
+        $util = $agg
     }
-    $g.Util = $util
-    $g.Active = $true
+    if ($util -ne $null -or $Drm -ne $null) { $Gpu.Util = $util }
+    $Gpu.Active = $true
 }
 
 function Update-LinuxGpu {
-    if ($NoGpu -or $script:GpuKind -eq 'none') { Reset-Gpu; return }
-    if ($script:GpuKind -eq 'nvidia') {
+    if ($NoGpu -or @($script:Gpus).Count -eq 0) { Reset-Gpu; return }
+    $nv = @($script:Gpus | Where-Object { $_.Kind -eq 'nvidia' })
+    if ($nv.Count -gt 0) {
         if ($script:AsyncGpu) { Update-LinuxNvidiaGpuAsync }
         else { Update-LinuxNvidiaGpu }
     }
-    else { Update-LinuxSysfsGpu }
+    $cards = @($script:Gpus | Where-Object { $_.Kind -eq 'amd' -or $_.Kind -eq 'intel' })
+    $drm = $null
+    if ($cards.Count -gt 0) {
+        $now = Get-Date
+        if (($now - $script:GpuProcAt).TotalSeconds -ge 1) {
+            $script:GpuProcAt = $now
+            $drm = Read-LinuxDrmUsage
+        }
+    }
+    foreach ($g in $cards) { Update-LinuxSysfsGpu $g $drm }
 }
 
 function Update-Gpu {
     if ($NoGpu) { Reset-Gpu; return }
     if (-not $script:OnWindows) { Update-LinuxGpu; return }
-    if (-not $script:NvSmi) { return }
+    try { Update-WindowsWddmGpus } catch { }
     try {
-        $line = Get-NvSmiLine
-        if (-not $line) { Reset-Gpu; return }
-        $f = $line -split ','
-        if ($f.Count -lt 10) { Reset-Gpu; return }
-        $g = $script:Gpu
-        $g.Name = $f[0].Trim()
-        $g.Util = ConvertTo-Num $f[1]
-        $g.Temp = ConvertTo-Num $f[2]
-        $g.Clk = ConvertTo-Num $f[3]
-        $g.MemClk = ConvertTo-Num $f[4]
-        $g.MemUsed = ConvertTo-Num $f[5]
-        $g.MemTotal = ConvertTo-Num $f[6]
-        $g.Power = ConvertTo-Num $f[7]
-        $g.MaxClk = ConvertTo-Num $f[8]
-        $g.MaxMemClk = ConvertTo-Num $f[9]
-        $g.Active = $true
+        $lines = @()
+        if ($script:NvSmi) { $lines = @(Get-NvSmiLines) }
+        $parsed = @(ConvertFrom-NvSmiLines $lines)
+        Apply-NvSmiGpus $parsed
     } catch {
-        Reset-Gpu
+        Apply-NvSmiGpus @()
     }
 }
 
@@ -1640,19 +2122,26 @@ function Initialize-LinuxPlatformCpu {
     }
 }
 
-function Initialize-LinuxGpu {
+function Initialize-LinuxGpus {
     $script:NvSmi = $null
     $script:GpuKind = 'none'
     $script:GpuSysfs = ''
     $script:GpuCard = ''
     if ($NoGpu) { return }
     $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-    if ($smi) { $script:NvSmi = $smi.Source; $script:GpuKind = 'nvidia'; return }
-    $card = Get-LinuxGpuCard
-    if ($card) {
-        $script:GpuKind = $card.Kind
-        $script:GpuSysfs = $card.Dev
-        $script:GpuCard = $card.Card
+    if ($smi) {
+        $script:NvSmi = $smi.Source
+        $script:GpuKind = 'nvidia'
+        [void]$script:Gpus.Add((New-GpuRecord -Kind 'nvidia' -Vendor 'nvidia' -Source 'nvidia-smi'))
+    }
+    $cards = @(Get-LinuxGpuCards)
+    foreach ($card in $cards) {
+        [void]$script:Gpus.Add((New-GpuRecord -Kind ([string]$card.Kind) -Vendor ([string]$card.Kind) -Source 'sysfs' -Dev ([string]$card.Dev) -Card ([string]$card.Card)))
+    }
+    if ($cards.Count -gt 0) {
+        if ($script:GpuKind -eq 'none') { $script:GpuKind = [string]$cards[0].Kind }
+        $script:GpuSysfs = [string]$cards[0].Dev
+        $script:GpuCard = [string]$cards[0].Card
     }
 }
 
@@ -1838,12 +2327,16 @@ try { $script:CtrFreq = [SysMonPdh]::Add($script:Query, '\Processor Information(
 # 进程与每进程 GPU/显存计数器（缺失时不影响其余功能）
 $script:CtrProcCpu = $null; $script:CtrProcWs = $null; $script:CtrProcPrio = $null
 $script:CtrGpuEng = $null; $script:CtrGpuMem = $null
+$script:CtrGpuAdapterDed = $null; $script:CtrGpuAdapterShared = $null
 try { $script:CtrProcCpu  = [SysMonPdh]::Add($script:Query, '\Process V2(*)\% Processor Time') } catch { }
 try { $script:CtrProcWs   = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Working Set') } catch { }
 try { $script:CtrProcPrio = [SysMonPdh]::Add($script:Query, '\Process V2(*)\Priority Base') } catch { }
 # GPU Engine / GPU Process Memory：进程图形 GPU% 与专用显存（NVIDIA 的 CUDA 另取 pmon）。
 try { $script:CtrGpuEng   = [SysMonPdh]::Add($script:Query, '\GPU Engine(*)\Utilization Percentage') } catch { }
 try { $script:CtrGpuMem   = [SysMonPdh]::Add($script:Query, '\GPU Process Memory(*)\Dedicated Usage') } catch { }
+# 适配器级 WDDM 显存/共享显存：AMD/Intel/核显的汇总使用率与显存来自 WDDM。
+try { $script:CtrGpuAdapterDed = [SysMonPdh]::Add($script:Query, '\GPU Adapter Memory(*)\Dedicated Usage') } catch { }
+try { $script:CtrGpuAdapterShared = [SysMonPdh]::Add($script:Query, '\GPU Adapter Memory(*)\Shared Usage') } catch { }
 
 # PDH 的瞬时值需要足够的采样间隔，间隔过小会返回失真的 100%。
 $script:LastCollect = [datetime]::MinValue
@@ -1962,14 +2455,10 @@ $script:NvSmi = $null
 if ($script:OnWindows) {
     $smiCmd = Get-Command nvidia-smi -ErrorAction SilentlyContinue
     if ($smiCmd) { $script:NvSmi = $smiCmd.Source }
-} else {
-    Initialize-LinuxGpu
 }
-$script:Gpu = @{
-    Active = $false; Name = ''; Util = $null; Temp = $null; Clk = $null
-    MemClk = $null; MemUsed = $null; MemTotal = $null; Power = $null
-    MaxClk = $null; MaxMemClk = $null
-}
+$script:Gpus = New-Object System.Collections.ArrayList
+if ($script:OnWindows) { Initialize-WindowsGpus }
+else { Initialize-LinuxGpus }
 $script:GpuAt = [datetime]::MinValue
 $script:GpuQueryJob = $null
 $script:GpuPmonJob = $null
@@ -2030,7 +2519,6 @@ function Get-ProcDisplayName([string]$name) {
 }
 
 function Get-NoGpuLabel {
-    if ($script:OnWindows) { return 'NO NVIDIA SENSOR' }
     return 'NO GPU SENSOR'
 }
 
@@ -2370,7 +2858,8 @@ function Get-Snapshot {
         CommitTotal = $commitTotal
         CommitUsed  = $commitUsed
         MemLoad     = $memLoad
-        Gpu         = $script:Gpu
+        Gpu         = (Get-GpuPrimary)
+        Gpus        = @($script:Gpus)
         History     = @($script:History)
         Procs       = $script:Procs
         MaxTurbo    = $script:MaxTurbo
@@ -2610,8 +3099,34 @@ function New-CoreCell {
     }
 }
 
+function Get-DisplayGpus {
+    param($Gpus)
+    $out = New-Object System.Collections.ArrayList
+    foreach ($g in @($Gpus)) {
+        if ($null -eq $g) { continue }
+        if (-not $g.Active -and [string]::IsNullOrWhiteSpace([string]$g.Name)) { continue }
+        [void]$out.Add($g)
+    }
+    if ($out.Count -eq 0) {
+        [void]$out.Add((New-GpuRecord))
+    }
+    return @($out)
+}
+
+function Get-SnapshotDisplayGpus {
+    param($Snap)
+    $src = if ($null -ne $Snap.Gpus) { $Snap.Gpus } else { @($Snap.Gpu) }
+    return @(Get-DisplayGpus $src)
+}
+
+function Get-SummaryRowCount {
+    param([int]$GpuCount)
+    if ($GpuCount -le 1) { return 5 }
+    return 3 + 2 * $GpuCount
+}
+
 function Select-Tier {
-    param($Size, [int]$CoreN, [bool]$GpuActive, [int]$ProcCount = 0, [int]$Scroll = 0)
+    param($Size, [int]$CoreN, [int]$GpuCount = 1, [int]$ProcCount = 0, [int]$Scroll = 0)
     $w = $Size.W
     $h = $Size.H
     $tiers = @(
@@ -2621,10 +3136,11 @@ function Select-Tier {
     )
     if ($Compact) { $tiers = @($tiers[1], $tiers[2]) }
 
-    # 标题1 + 标题后空行1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(按宽度折行)
+    # 标题1 + 标题后空行1 + 分隔线4（每条线后加一个空行）+ 汇总(随 GPU 数增长) + 表头1 + 页脚(按宽度折行)
     # target 5 是进程区预算；表底分隔线再占 1 行，因此可见进程比原来少 1 行。
     $rangeReserve = Get-ProcRangeReserve $ProcCount $Scroll
-    $fixed = 1 + 1 + 4 + 5 + 1 + @(Get-FooterLines $w $rangeReserve).Count
+    $summaryRows = Get-SummaryRowCount $GpuCount
+    $fixed = 1 + 1 + 4 + $summaryRows + 1 + @(Get-FooterLines $w $rangeReserve).Count
     $target = 5
     foreach ($t in $tiers) {
         if ($t.CellW -gt $w) { continue }
@@ -2643,7 +3159,10 @@ function Build-Frame {
     $w = $Size.W
     $h = $Size.H
     $lines = New-Object System.Collections.Generic.List[string]
+    $gpuList = @(Get-SnapshotDisplayGpus $Snap)
+    $multiGpu = ($gpuList.Count -gt 1)
     $g = $Snap.Gpu
+    if ($null -eq $g) { $g = $gpuList[0] }
 
     # 标题：CPU 规格 → GPU 型号 → 时间
     if ($w -lt 30) {
@@ -2651,8 +3170,10 @@ function Build-Frame {
     } else {
         $title = ' isSlow  ' + $script:CpuShort + '  ' + $script:CoreCount + 'C/' + $script:ThreadCount + 'T'
         $gpuName = ''
-        if ($g.Name) {
-            $gpuName = ([string]$g.Name -replace '^NVIDIA\s+', '' -replace '^GeForce\s+', '').Trim()
+        if ($multiGpu) {
+            $gpuName = (@($gpuList | ForEach-Object { Get-GpuShortName ([string]$_.Name) } | Where-Object { $_ }) -join ' + ')
+        } elseif ($g.Name) {
+            $gpuName = Get-GpuShortName ([string]$g.Name)
         }
         if ($gpuName -and $w -ge 44) {
             $room = $w - (Get-DisplayWidth $title) - 2
@@ -2670,12 +3191,13 @@ function Build-Frame {
     [void]$lines.Add('')
 
     # ---- 每核网格（最上面）：从上到下、从左到右（列优先）----
-    # 高度预算：标题1 + 标题后空行1 + 分隔线4（每条线后加一个空行）+ 汇总5 + 表头1 + 页脚(动态)
+    # 高度预算：标题1 + 标题后空行1 + 分隔线4（每条线后加一个空行）+ 汇总(随 GPU 数增长) + 表头1 + 页脚(动态)
     # minProc 3 是进程行预算；表底分隔线另占 1 行，整帧高度不变。
     $procTotal = if ($Snap.Procs) { [int]$Snap.Procs.Count } else { 0 }
     $rangeReserve = Get-ProcRangeReserve $procTotal $script:Scroll
     $footerLines = @(Get-FooterLines $w $rangeReserve)
-    $fixed = 1 + 1 + 4 + 5 + 1 + $footerLines.Count
+    $summaryRows = Get-SummaryRowCount $gpuList.Count
+    $fixed = 1 + 1 + 4 + $summaryRows + 1 + $footerLines.Count
     $minProc = 3
     $avail = $h - $fixed
     if ($avail -lt ($minProc + 1)) { $minProc = [Math]::Max(1, $avail - 1) }
@@ -2735,25 +3257,16 @@ function Build-Frame {
     [void]$lines.Add($script:SepChar * $w)
     [void]$lines.Add('')
 
-    # ---- 汇总（每核之后）：CPU / GPU / 显存 / 内存 / 提交 ----
+    # ---- 汇总（每核之后）：CPU / 每块 GPU + VRAM / 内存 / 提交 ----
     # 统一列：标签 7 列 + 等长条 + 百分比 4 列 + 主值列 + 附加信息列。
-    # 汇总内部逐列对齐。
+    # 多显卡时每块 GPU 各占 GPU/VRAM 两行（标签 GPU1/VRAM1…），行尾显示型号。
     $u = $Snap.TotalUsage
     $tempStr = Format-Temp $Snap.Temp
     if ($Snap.Temp -ne $null -and ($script:TempSource -eq 'ACPI' -or $script:TempSource -eq 'thermal')) { $tempStr += ' ' + $script:TempSource }
-    $gu = if ($g.Util -ne $null) { [double]$g.Util } else { $null }
-    $gt = if ($g.Temp -ne $null) { [double]$g.Temp } else { $null }
-    $gp = if ($g.Power -ne $null) { [double]$g.Power } else { $null }
-    $gclk = if ($g.Clk -ne $null) { [double]$g.Clk } else { $null }
-    $gmax = if ($g.MaxClk -ne $null) { [double]$g.MaxClk } else { $null }
     $memPct = if ($Snap.MemTotal -gt 0) { $Snap.MemUsed / $Snap.MemTotal * 100.0 } else { 0.0 }
     $cPct = if ($Snap.CommitTotal -gt 0) { $Snap.CommitUsed / $Snap.CommitTotal * 100.0 } else { 0.0 }
     if ($memPct -gt 100.0) { $memPct = 100.0 }
     if ($cPct -gt 100.0) { $cPct = 100.0 }
-    $mp = $null
-    if ($g.MemTotal -ne $null -and [double]$g.MemTotal -gt 0 -and $g.MemUsed -ne $null) {
-        $mp = [double]$g.MemUsed / [double]$g.MemTotal * 100.0
-    }
 
     $cpuNow = $Snap.SpeedMhz / 1000.0
     $cpuMax = if ($Snap.MaxTurbo -ne $null -and [double]$Snap.MaxTurbo -gt 0) { [double]$Snap.MaxTurbo / 1000.0 } else { $null }
@@ -2766,30 +3279,6 @@ function Build-Frame {
             if ($cpuMax -ne $null) { $cpuX = 'Max ' + ('{0:0.00} GHz' -f $cpuMax) }
             if ($cpuX) { $cpuX += '  ' }
             $cpuX += $tempStr
-
-            $gpuV = '--'
-            if ($gclk -ne $null) {
-                $gpuV = ('{0:0} MHz' -f $gclk)
-            } elseif (-not $g.Active) { $gpuV = Get-NoGpuLabel }
-            $gpuX = ''
-            if ($gmax -ne $null) { $gpuX = 'Max ' + ('{0:0} MHz' -f $gmax) }
-            if ($gt -ne $null) {
-                if ($gpuX) { $gpuX += '  ' }
-                $gpuX += Format-Temp $gt
-            }
-            if ($gp -ne $null) {
-                if ($gpuX) { $gpuX += '  ' }
-                $gpuX += ('{0:0.0} W' -f $gp)
-            }
-
-            $vramV = '--'
-            if ($g.MemUsed -ne $null -and $g.MemTotal -ne $null) {
-                $vramV = ('{0:0}/{1:0} MB' -f [double]$g.MemUsed, [double]$g.MemTotal)
-            }
-            $vramX = ''
-            if ($g.MemClk -ne $null) {
-                $vramX = if ($g.MaxMemClk -ne $null) { ('{0:0}/{1:0} MHz' -f [double]$g.MemClk, [double]$g.MaxMemClk) } else { ('{0:0} MHz' -f [double]$g.MemClk) }
-            }
 
             $memV = (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + ' GB'
             $memX = ''
@@ -2805,32 +3294,6 @@ function Build-Frame {
             if ($cpuX) { $cpuX += '  ' }
             $cpuX += $tempStr
 
-            $gpuV = '--'
-            if ($gclk -ne $null) {
-                $gpuV = ('{0:0}M' -f $gclk)
-            } elseif (-not $g.Active) { $gpuV = Get-NoGpuLabel }
-            $gpuX = ''
-            if ($gmax -ne $null) { $gpuX = 'Max ' + ('{0:0}M' -f $gmax) }
-            if ($gt -ne $null) {
-                if ($gpuX) { $gpuX += '  ' }
-                $gpuX += Format-Temp $gt
-            }
-            if ($gp -ne $null) {
-                if ($gpuX) { $gpuX += '  ' }
-                $gpuX += ('{0:0.0}W' -f $gp)
-            }
-            if ($w -lt 30) { $cpuX = ''; $gpuX = '' }
-            if (-not $g.Active -and $w -lt 52) { $gpuV = 'NO GPU' }
-
-            $vramV = '--'
-            if ($g.MemUsed -ne $null -and $g.MemTotal -ne $null) {
-                $vramV = ('{0:0}/{1:0}M' -f [double]$g.MemUsed, [double]$g.MemTotal)
-            }
-            $vramX = ''
-            if ($g.MemClk -ne $null) {
-                $vramX = if ($g.MaxMemClk -ne $null) { ('{0:0}/{1:0}M' -f [double]$g.MemClk, [double]$g.MaxMemClk) } else { ('{0:0}M' -f $g.MemClk) }
-            }
-
             $memV = (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + 'G'
             $memX = ''
             if ($Snap.RamType -and $Snap.RamSpeed -gt 0) {
@@ -2839,25 +3302,94 @@ function Build-Frame {
             $comV = (Format-GB $Snap.CommitUsed) + '/' + (Format-GB $Snap.CommitTotal) + 'G'
             $comX = ''
         }
+        if ($w -lt 30) { $cpuX = '' }
+
+        $sumRows = New-Object System.Collections.ArrayList
+        [void]$sumRows.Add(@{ L = 'CPU'; P = $u; V = $cpuV; X = $cpuX; Name = ''; ShortX = $tempStr })
+
+        for ($gi = 0; $gi -lt $gpuList.Count; $gi++) {
+            $gpu = $gpuList[$gi]
+            $suffix = if ($multiGpu) { [string]($gi + 1) } else { '' }
+            $gLabel = 'GPU' + $suffix
+            $vLabel = 'VRAM' + $suffix
+            $gName = ''
+            if ($multiGpu) {
+                $gName = Get-GpuShortName ([string]$gpu.Name)
+                if (-not $gName) { $gName = 'GPU' + $suffix }
+            }
+            $gu = if ($gpu.Util -ne $null) { [double]$gpu.Util } else { $null }
+            $gt = if ($gpu.Temp -ne $null) { [double]$gpu.Temp } else { $null }
+            $gp = if ($gpu.Power -ne $null) { [double]$gpu.Power } else { $null }
+            $gclk = if ($gpu.Clk -ne $null) { [double]$gpu.Clk } else { $null }
+            $gmax = if ($gpu.MaxClk -ne $null) { [double]$gpu.MaxClk } else { $null }
+            $mp = $null
+            if ($gpu.MemTotal -ne $null -and [double]$gpu.MemTotal -gt 0 -and $gpu.MemUsed -ne $null) {
+                $mp = [double]$gpu.MemUsed / [double]$gpu.MemTotal * 100.0
+                if ($mp -lt 0.0) { $mp = 0.0 }
+                if ($mp -gt 100.0) { $mp = 100.0 }
+            }
+            if ($longFmt) {
+                $gpuV = '--'
+                if ($gclk -ne $null) { $gpuV = ('{0:0} MHz' -f $gclk) }
+                elseif (-not $gpu.Active -and -not $multiGpu) { $gpuV = Get-NoGpuLabel }
+                $gpuX = ''
+                if ($gmax -ne $null) { $gpuX = 'Max ' + ('{0:0} MHz' -f $gmax) }
+                if ($gt -ne $null) {
+                    if ($gpuX) { $gpuX += '  ' }
+                    $gpuX += Format-Temp $gt
+                }
+                if ($gp -ne $null) {
+                    if ($gpuX) { $gpuX += '  ' }
+                    $gpuX += ('{0:0.0} W' -f $gp)
+                }
+                $vramV = '--'
+                if ($gpu.MemUsed -ne $null -and $gpu.MemTotal -ne $null) {
+                    $vramV = ('{0:0}/{1:0} MB' -f [double]$gpu.MemUsed, [double]$gpu.MemTotal)
+                }
+                $vramX = ''
+                if ($gpu.MemClk -ne $null) {
+                    $vramX = if ($gpu.MaxMemClk -ne $null) { ('{0:0}/{1:0} MHz' -f [double]$gpu.MemClk, [double]$gpu.MaxMemClk) } else { ('{0:0} MHz' -f [double]$gpu.MemClk) }
+                }
+            } else {
+                $gpuV = '--'
+                if ($gclk -ne $null) { $gpuV = ('{0:0}M' -f $gclk) }
+                elseif (-not $gpu.Active -and -not $multiGpu) { $gpuV = Get-NoGpuLabel }
+                $gpuX = ''
+                if ($gmax -ne $null) { $gpuX = 'Max ' + ('{0:0}M' -f $gmax) }
+                if ($gt -ne $null) {
+                    if ($gpuX) { $gpuX += '  ' }
+                    $gpuX += Format-Temp $gt
+                }
+                if ($gp -ne $null) {
+                    if ($gpuX) { $gpuX += '  ' }
+                    $gpuX += ('{0:0.0}W' -f $gp)
+                }
+                if ($w -lt 30) { $gpuX = '' }
+                $vramV = '--'
+                if ($gpu.MemUsed -ne $null -and $gpu.MemTotal -ne $null) {
+                    $vramV = ('{0:0}/{1:0}M' -f [double]$gpu.MemUsed, [double]$gpu.MemTotal)
+                }
+                $vramX = ''
+                if ($gpu.MemClk -ne $null) {
+                    $vramX = if ($gpu.MaxMemClk -ne $null) { ('{0:0}/{1:0}M' -f [double]$gpu.MemClk, [double]$gpu.MaxMemClk) } else { ('{0:0}M' -f [double]$gpu.MemClk) }
+                }
+            }
+            [void]$sumRows.Add(@{ L = $gLabel; P = $gu; V = $gpuV; X = $gpuX; Name = $gName; ShortX = $(if ($gt -ne $null) { Format-Temp $gt } else { '' }) })
+            [void]$sumRows.Add(@{ L = $vLabel; P = $mp; V = $vramV; X = $vramX; Name = ''; ShortX = '' })
+        }
+        [void]$sumRows.Add(@{ L = 'MEM'; P = $memPct; V = $memV; X = $memX; Name = ''; ShortX = '' })
+        [void]$sumRows.Add(@{ L = 'COMMIT'; P = $cPct; V = $comV; X = $comX; Name = ''; ShortX = '' })
 
         # 主值列宽按实际最长值动态计算，避免旧版 20 格留下的大段空白。
         $valW = 2
-        foreach ($v in @($cpuV, $gpuV, $vramV, $memV, $comV)) {
-            $dw = Get-DisplayWidth $v
+        foreach ($row in $sumRows) {
+            $dw = Get-DisplayWidth ([string]$row.V)
             if ($dw -gt $valW) { $valW = $dw }
         }
 
         # 所有汇总条统一 10 格；不再按宽度拉长/对齐。
         $sumBarW = 10
-        if ($w -lt 30) { $cpuX = ''; $gpuX = '' }
 
-        $sumRows = @(
-            @{ L = 'CPU';    P = $u;      V = $cpuV;  X = $cpuX },
-            @{ L = 'GPU';    P = $gu;     V = $gpuV;  X = $gpuX },
-            @{ L = 'VRAM';   P = $mp;     V = $vramV; X = $vramX },
-            @{ L = 'MEM';    P = $memPct; V = $memV;  X = $memX },
-            @{ L = 'COMMIT'; P = $cPct;   V = $comV;  X = $comX }
-        )
         # 附加列首个字段（Max / 显存频率 / 内存规格）右对齐；其余附加字段保持原间距。
         $xFirstW = 0
         foreach ($row in $sumRows) {
@@ -2867,32 +3399,41 @@ function Build-Frame {
             if ($dw -gt $xFirstW) { $xFirstW = $dw }
         }
         foreach ($row in $sumRows) {
-            $vText = Pad-Left $row.V $valW
+            $vText = Pad-Left ([string]$row.V) $valW
             $bar = if ($row.P -eq $null) { ' ' * $sumBarW } else { New-Bar $row.P $sumBarW }
             $pct = if ($row.P -eq $null) { '  --' } else { '{0,3:0}%' -f [Math]::Round($row.P) }
+            $prefix = ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' + $vText
             $xText = [string]$row.X
             if ($xText) {
                 $xParts = @($xText -split '  ', 2)
                 $xCandidate = Pad-Left $xParts[0] $xFirstW
                 if ($xParts.Count -gt 1) { $xCandidate += '  ' + $xParts[1] }
-                $xProbe = ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' + $vText + '  ' + $xCandidate
-                if ((Get-DisplayWidth $xProbe) -le $w) { $xText = $xCandidate }
+                if ((Get-DisplayWidth ($prefix + '  ' + $xCandidate)) -le $w) { $xText = $xCandidate }
             }
-            $line = ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' +
-                    $vText + '  ' + $xText
+            $line = $prefix
+            if ($xText) { $line = $prefix + '  ' + $xText }
             if ($row.X -and (Get-DisplayWidth $line) -gt $w) {
-                $shortX = ''
-                if ($row.L -eq 'CPU') { $shortX = $tempStr }
-                elseif ($row.L -eq 'GPU' -and $gt -ne $null) { $shortX = Format-Temp $gt }
-                $shortLine = if ($shortX) { ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' + $vText + '  ' + $shortX }
-                             else { ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' + $vText }
-                if ((Get-DisplayWidth $shortLine) -le $w) { $line = $shortLine }
-                else { $line = ' ' + ([string]$row.L).PadRight(7) + $bar + ' ' + $pct + '  ' + $vText }
+                $shortX = [string]$row.ShortX
+                if ($shortX -and (Get-DisplayWidth ($prefix + '  ' + $shortX)) -le $w) { $line = $prefix + '  ' + $shortX }
+                else { $line = $prefix }
+            }
+            if ($row.Name) {
+                $avail = $w - (Get-DisplayWidth $line) - 2
+                if ($avail -lt 6 -and $xText) {
+                    $line = $prefix
+                    if ($row.ShortX -and (Get-DisplayWidth ($line + '  ' + [string]$row.ShortX)) -le ($w - 8)) {
+                        $line += '  ' + [string]$row.ShortX
+                    }
+                    $avail = $w - (Get-DisplayWidth $line) - 2
+                }
+                if ($avail -ge 1) {
+                    $line += '  ' + (Trunc-Display ([string]$row.Name) $avail)
+                }
             }
             [void]$lines.Add($line)
         }
     } else {
-        # 极窄屏：无条，保持五行
+        # 极窄屏：无条；每块 GPU 仍各占 GPU/VRAM 两行。
         $cpuV = ('{0:0.0}G' -f $cpuNow)
         $cpuX = ''
         if ($cpuMax -ne $null) { $cpuX = 'Max ' + ('{0:0.0}G' -f $cpuMax) }
@@ -2903,35 +3444,75 @@ function Build-Frame {
             $cpuLine = (' ' + 'CPU'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($u)) + '  ' + $cpuV
         }
         [void]$lines.Add($cpuLine)
-        $gpuPct = if ($gu -ne $null) { '{0,3:0}%' -f [Math]::Round($gu) } else { '  --' }
-        if ($g.Active) {
-            $gpuV = if ($gclk -ne $null) { ('{0:0}M' -f $gclk) } else { '--' }
-            $gpuX = if ($gmax -ne $null) { 'Max ' + ('{0:0}M' -f $gmax) } else { '' }
-            if ($gt -ne $null) {
-                if ($gpuX) { $gpuX += '  ' }
-                $gpuX += Format-Temp $gt
+        for ($gi = 0; $gi -lt $gpuList.Count; $gi++) {
+            $gpu = $gpuList[$gi]
+            $suffix = if ($multiGpu) { [string]($gi + 1) } else { '' }
+            $gLabel = 'GPU' + $suffix
+            $vLabel = 'VRAM' + $suffix
+            $gName = ''
+            if ($multiGpu) {
+                $gName = Get-GpuShortName ([string]$gpu.Name)
+                if (-not $gName) { $gName = 'GPU' + $suffix }
             }
-            if ($gp -ne $null) {
-                if ($gpuX) { $gpuX += '  ' }
-                $gpuX += ('{0:0.0}W' -f $gp)
+            $gu = if ($gpu.Util -ne $null) { [double]$gpu.Util } else { $null }
+            $gt = if ($gpu.Temp -ne $null) { [double]$gpu.Temp } else { $null }
+            $gp = if ($gpu.Power -ne $null) { [double]$gpu.Power } else { $null }
+            $gclk = if ($gpu.Clk -ne $null) { [double]$gpu.Clk } else { $null }
+            $gmax = if ($gpu.MaxClk -ne $null) { [double]$gpu.MaxClk } else { $null }
+            $mp = $null
+            if ($gpu.MemTotal -ne $null -and [double]$gpu.MemTotal -gt 0 -and $gpu.MemUsed -ne $null) {
+                $mp = [double]$gpu.MemUsed / [double]$gpu.MemTotal * 100.0
+                if ($mp -lt 0.0) { $mp = 0.0 }
+                if ($mp -gt 100.0) { $mp = 100.0 }
             }
-            $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct + '  ' + $gpuV
-            if ($gpuX) { $gpuLine += '  ' + $gpuX }
-            if ($gpuX -and (Get-DisplayWidth $gpuLine) -gt $w) {
-                $gpuMax = if ($gmax -ne $null) { 'Max ' + ('{0:0}M' -f $gmax) } else { '' }
-                $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct + '  ' + $gpuV
-                if ($gpuMax -and (Get-DisplayWidth ($gpuLine + '  ' + $gpuMax)) -le $w) {
-                    $gpuLine += '  ' + $gpuMax
+            $gpuPct = if ($gu -ne $null) { '{0,3:0}%' -f [Math]::Round($gu) } else { '  --' }
+            if ($gpu.Active) {
+                $gpuV = if ($gclk -ne $null) { ('{0:0}M' -f $gclk) } else { '--' }
+                $gpuX = if ($gmax -ne $null) { 'Max ' + ('{0:0}M' -f $gmax) } else { '' }
+                if ($gt -ne $null) {
+                    if ($gpuX) { $gpuX += '  ' }
+                    $gpuX += Format-Temp $gt
                 }
+                if ($gp -ne $null) {
+                    if ($gpuX) { $gpuX += '  ' }
+                    $gpuX += ('{0:0.0}W' -f $gp)
+                }
+                $base = (' ' + $gLabel.PadRight(7)) + $gpuPct + '  ' + $gpuV
+                if ($multiGpu -and $gName) {
+                    # 多卡窄屏时优先显示型号，附加的 Max/温度/功耗仅在完整放得下时附上。
+                    $line = $base
+                    $avail = $w - (Get-DisplayWidth $line) - 2
+                    if ($avail -ge 1) { $line += '  ' + (Trunc-Display $gName $avail) }
+                    if ($gpuX) {
+                        $candLine = $line + '  ' + $gpuX
+                        if ((Get-DisplayWidth $candLine) -le $w) { $line = $candLine }
+                    }
+                    [void]$lines.Add($line)
+                } else {
+                    $line = $base
+                    if ($gpuX) {
+                        $candLine = $base + '  ' + $gpuX
+                        if ((Get-DisplayWidth $candLine) -le $w) { $line = $candLine }
+                        else {
+                            $gpuMax = if ($gmax -ne $null) { 'Max ' + ('{0:0}M' -f $gmax) } else { '' }
+                            if ($gpuMax -and (Get-DisplayWidth ($base + '  ' + $gpuMax)) -le $w) { $line = $base + '  ' + $gpuMax }
+                        }
+                    }
+                    [void]$lines.Add($line)
+                }
+            } elseif ($multiGpu -and $gName) {
+                $line = (' ' + $gLabel.PadRight(7)) + $gpuPct
+                $avail = $w - (Get-DisplayWidth $line) - 2
+                if ($avail -ge 1) { $line += '  ' + (Trunc-Display $gName $avail) }
+                [void]$lines.Add($line)
+            } else {
+                $gpuLine = (' ' + $gLabel.PadRight(7)) + $gpuPct + '  ' + (Get-NoGpuLabel)
+                if ((Get-DisplayWidth $gpuLine) -gt $w) { $gpuLine = (' ' + $gLabel.PadRight(7)) + $gpuPct }
+                [void]$lines.Add($gpuLine)
             }
-            [void]$lines.Add($gpuLine)
-        } else {
-            $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct + '  ' + (Get-NoGpuLabel)
-            if ((Get-DisplayWidth $gpuLine) -gt $w) { $gpuLine = (' ' + 'GPU'.PadRight(7)) + $gpuPct }
-            [void]$lines.Add($gpuLine)
+            $vramPct = if ($mp -ne $null) { '{0,3:0}%' -f [Math]::Round($mp) } else { '  --' }
+            [void]$lines.Add((' ' + $vLabel.PadRight(7)) + $vramPct)
         }
-        $vramPct = if ($mp -ne $null) { '{0,3:0}%' -f [Math]::Round($mp) } else { '  --' }
-        [void]$lines.Add((' ' + 'VRAM'.PadRight(7)) + $vramPct)
         $memLine = (' ' + 'MEM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($memPct)) + '  ' + (Format-GB $Snap.MemUsed) + '/' + (Format-GB $Snap.MemTotal) + 'G'
         if ((Get-DisplayWidth $memLine) -gt $w) { $memLine = (' ' + 'MEM'.PadRight(7)) + ('{0,3:0}%' -f [Math]::Round($memPct)) }
         [void]$lines.Add($memLine)
@@ -3131,6 +3712,23 @@ function Close-Resources {
 if ($Json) {
     $snap = Get-Snapshot
     $g = $snap.Gpu
+    $jsonGpus = @(@($snap.Gpus) | Where-Object {
+        $null -ne $_ -and ($_.Active -or -not [string]::IsNullOrWhiteSpace([string]$_.Name))
+    } | ForEach-Object {
+        [ordered]@{
+            name               = [string]$_.Name
+            active             = [bool]$_.Active
+            usagePercent       = Get-RoundedValue $_.Util 1
+            clockMhz           = Get-RoundedValue $_.Clk 0
+            maxClockMhz        = Get-RoundedValue $_.MaxClk 0
+            tempC              = Get-RoundedValue $_.Temp 1
+            powerW             = Get-RoundedValue $_.Power 1
+            memoryUsedMB       = Get-RoundedValue $_.MemUsed 0
+            memoryTotalMB      = Get-RoundedValue $_.MemTotal 0
+            memoryClockMhz     = Get-RoundedValue $_.MemClk 0
+            maxMemoryClockMhz  = Get-RoundedValue $_.MaxMemClk 0
+        }
+    })
     $perCore = @($snap.Cores | ForEach-Object {
         [ordered]@{
             label         = [string]$_.Label
@@ -3182,6 +3780,7 @@ if ($Json) {
             memoryClockMhz     = Get-RoundedValue $g.MemClk 0
             maxMemoryClockMhz  = Get-RoundedValue $g.MaxMemClk 0
         }
+        gpus      = $jsonGpus
         memory    = [ordered]@{
             usedGB       = Get-RoundedValue ($snap.MemUsed / 1GB) 1
             totalGB      = Get-RoundedValue ($snap.MemTotal / 1GB) 1
@@ -3205,7 +3804,8 @@ function Write-SingleFrame {
     param($Snap, [int]$W, [int]$H)
     $size = @{ W = $W; H = $H }
     $procCount = if ($Snap.Procs) { [int]$Snap.Procs.Count } else { 0 }
-    $tier = Select-Tier $size $Snap.Cores.Count $Snap.Gpu.Active $procCount $script:Scroll
+    $gpuCount = @(Get-SnapshotDisplayGpus $Snap).Count
+    $tier = Select-Tier $size $Snap.Cores.Count $gpuCount $procCount $script:Scroll
     $script:PadLines = $false
     $script:SingleFrameMode = $true
     try { $frame = Build-Frame $Snap $size $tier } finally { $script:SingleFrameMode = $false }
@@ -3380,7 +3980,8 @@ try {
 
         $__sw = [Diagnostics.Stopwatch]::StartNew()
         $procCount = if ($last.Procs) { [int]$last.Procs.Count } else { 0 }
-        $tier = Select-Tier $size $last.Cores.Count $last.Gpu.Active $procCount $script:Scroll
+        $gpuCount = @(Get-SnapshotDisplayGpus $last).Count
+        $tier = Select-Tier $size $last.Cores.Count $gpuCount $procCount $script:Scroll
         $frame = Build-Frame $last $size $tier
         $script:Prof.build += $__sw.Elapsed.TotalMilliseconds
 
