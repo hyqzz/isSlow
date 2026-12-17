@@ -100,7 +100,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '3.3.3'
+$script:AppVersion = '3.3.4'
 $script:Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 
@@ -252,6 +252,10 @@ public static class SysMonPdh
     private static extern int PdhCloseQuery(IntPtr query);
 
     private const uint FMT_DOUBLE = 0x00000200;
+    // 不加 NOCAP100 时 PDH 会把百分比计数器截断在 100；
+    // \Process V2 % Processor Time 是按单核归一化的（多核进程可超过 100），
+    // 截断后再除以逻辑处理器数会把多线程进程错误地压到 100/N%。
+    private const uint FMT_NOCAP100 = 0x00008000;
     private const int MORE_DATA = unchecked((int)0x800007D2);
 
     public static IntPtr Open()
@@ -280,12 +284,12 @@ public static class SysMonPdh
     {
         uint size = 0, count = 0;
         var d = new Dictionary<string, double>();
-        int rc = PdhGetFormattedCounterArrayW(counter, FMT_DOUBLE, ref size, out count, IntPtr.Zero);
+        int rc = PdhGetFormattedCounterArrayW(counter, FMT_DOUBLE | FMT_NOCAP100, ref size, out count, IntPtr.Zero);
         if (rc != MORE_DATA || size == 0) return d;
         IntPtr buf = Marshal.AllocHGlobal((int)size);
         try
         {
-            rc = PdhGetFormattedCounterArrayW(counter, FMT_DOUBLE, ref size, out count, buf);
+            rc = PdhGetFormattedCounterArrayW(counter, FMT_DOUBLE | FMT_NOCAP100, ref size, out count, buf);
             if (rc != 0) return d;
             int stride = Marshal.SizeOf(typeof(CounterItem));
             for (int i = 0; i < count; i++)
@@ -2574,6 +2578,7 @@ function Update-LinuxProcessList([double]$TotalUsage) {
                 $cpu = 0.0
                 if ($elapsed -gt 0 -and $script:LinuxHZ -gt 0 -and $script:ThreadCount -gt 0) {
                     $cpu = [double]$delta / ([double]$script:LinuxHZ * $elapsed) / [double]$script:ThreadCount * 100.0
+                    if ($cpu -lt 0) { $cpu = 0.0 } elseif ($cpu -gt 100.0) { $cpu = 100.0 }
                 }
                 $mem = [double]([long]$f[21]) * [double]$script:LinuxPageSize
                 $nice = 0
@@ -2669,6 +2674,7 @@ function Update-ProcessList([double]$TotalUsage) {
         if ($procId -le 0 -or $nm -eq 'Idle' -or $nm -eq '_Total') { continue }
 
         $c = [double]$cpu[$k] / [double]$script:ThreadCount
+        if ($c -lt 0) { $c = 0.0 } elseif ($c -gt 100.0) { $c = 100.0 }
         $m = 0.0
         if ($ws.ContainsKey($k)) { $m = [double]$ws[$k] }
         $pb = 8

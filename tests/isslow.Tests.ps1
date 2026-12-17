@@ -11,7 +11,7 @@ function Assert-True {
 Assert-True (Test-Path $script) "isslow.ps1 not found at $script"
 
 $version = (& $script -Version) -join "`n"
-Assert-True ($version -match '^isSlow 3\.3\.3$') "unexpected version output: $version"
+Assert-True ($version -match '^isSlow 3\.3\.4$') "unexpected version output: $version"
 
 # nvidia-smi 进程数据解析（纯函数，不依赖硬件）
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
@@ -320,7 +320,7 @@ $jsonText = (& $script -Json) -join "`n"
 $json = $jsonText | ConvertFrom-Json
 Assert-True ($json.schema -eq 'isslow.snapshot.v1') "unexpected JSON schema"
 Assert-True ($json.name -eq 'isSlow') "unexpected JSON name"
-Assert-True ($json.version -eq '3.3.3') "unexpected JSON version"
+Assert-True ($json.version -eq '3.3.4') "unexpected JSON version"
 Assert-True (@('windows', 'linux') -contains [string]$json.platform) "unexpected JSON platform: $($json.platform)"
 Assert-True ($json.cpu.speedMhz -gt 0) "JSON has no Task Manager-style CPU speed"
 Assert-True ($json.cpu.cores -gt 0) "JSON has no cores"
@@ -348,5 +348,44 @@ $jsonPid = (& $script -Json -Sort pid -Ascending) -join "`n" | ConvertFrom-Json
 $pids = @($jsonPid.processes | ForEach-Object { [int]$_.pid })
 $pidsSorted = @($pids | Sort-Object)
 Assert-True (($pids -join ',') -eq ($pidsSorted -join ',')) 'JSON ignored -Sort pid -Ascending'
+
+# Windows：多线程进程 CPU% 不能停在 PDH 的 100/N% 上限（NOCAP100 回归测试）。
+if ($isWindowsHost) {
+    $burnFile = Join-Path ([IO.Path]::GetTempPath()) ('isslow-burn-' + [guid]::NewGuid().ToString('N') + '.ps1')
+    $burnCode = @'
+Add-Type -TypeDefinition @"
+using System;
+using System.Threading;
+public static class IsSlowBurn {
+    public static void Run(int threads, int seconds) {
+        var stop = DateTime.UtcNow.AddSeconds(seconds);
+        var ts = new Thread[threads];
+        for (int i = 0; i < threads; i++) {
+            ts[i] = new Thread(() => { double x = 1.0; while (DateTime.UtcNow < stop) { x = Math.Sqrt(x + 1.0001) * 1.0001; } });
+            ts[i].Start();
+        }
+        foreach (var t in ts) t.Join();
+    }
+}
+"@
+[IsSlowBurn]::Run([int]$args[0], [int]$args[1])
+'@
+    Set-Content -Path $burnFile -Value $burnCode -Encoding ASCII
+    $burn = $null
+    try {
+        $threads = [Environment]::ProcessorCount
+        $hostExe = (Get-Process -Id $PID).Path
+        $burn = Start-Process -FilePath $hostExe -ArgumentList @('-NoProfile', '-File', $burnFile, "$threads", '15') -PassThru -WindowStyle Hidden
+        Start-Sleep -Seconds 3
+        $burnJson = (& $script -Json -NoGpu) -join "`n" | ConvertFrom-Json
+        $burnProc = @($burnJson.processes | Where-Object { [int]$_.pid -eq $burn.Id }) | Select-Object -First 1
+        Assert-True ($null -ne $burnProc) 'process cpu: busy test process missing from JSON'
+        Assert-True ([double]$burnProc.cpuPercent -ge 70) "process cpu: multi-thread burn should approach 100%, got $($burnProc.cpuPercent)% (logical processors: $threads)"
+        Assert-True ([double]$burnProc.cpuPercent -le 100.5) "process cpu: value must not exceed 100%, got $($burnProc.cpuPercent)%"
+    } finally {
+        if ($burn -and -not $burn.HasExited) { $burn.Kill() }
+        Remove-Item $burnFile -Force -ErrorAction SilentlyContinue
+    }
+}
 
 Write-Output 'isSlow tests passed.'

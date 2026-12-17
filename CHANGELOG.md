@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.3.4 - 2026-12-17
+
+- Fixed Windows per-process `CPU%` being capped at `100 / logical processors`
+  percent (for example 5% on a 20-thread CPU). PDH percentage counters were
+  read without `PDH_FMT_NOCAP100`, so `\Process V2(*)\% Processor Time` was
+  clamped at 100 before isSlow divided it by the logical processor count.
+  A 10-thread ffmpeg job that Task Manager shows at about 50% now shows about
+  50% in isSlow as well.
+- Process `CPU%` is clamped to 0–100 on both Windows and Linux, matching Task
+  Manager's per-process scale.
+- Added a Windows regression test that runs a multi-thread workload and checks
+  the reported process `CPU%` approaches 100%.
+
 ## v3.3.3 - 2026-12-16
 
 - Windows GPU summaries now cover every detected GPU: NVIDIA GPUs come from
